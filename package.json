@@ -1,0 +1,15 @@
+{
+  "name": "nyxtra",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Interfaz ligera con widgets y modo ambiente para la música que suena (MPRIS).",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "preview": "python3 -m http.server 5173 --directory src"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}
