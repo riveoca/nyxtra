@@ -1,0 +1,21 @@
+name: Tarea o mejora
+description: Algo nuevo que hacer o mejorar.
+title: "[Tarea] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: que
+    attributes:
+      label: ¿Qué hay que hacer?
+    validations:
+      required: true
+  - type: textarea
+    id: por-que
+    attributes:
+      label: ¿Para qué?
+  - type: textarea
+    id: listo
+    attributes:
+      label: ¿Cuándo está listo?
+      value: |
+        - [ ] …
