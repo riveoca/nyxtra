@@ -1,0 +1,707 @@
+// Letra como constelación: cada palabra es una estrella que aparece cuando se
+// canta. Un "cometa" dibuja el trazo hasta ella, suelta chispas al llegar y
+// todo flota ligeramente y reacciona a la música.
+//
+// Rendimiento: en WebKitGTK (Linux) shadowBlur, filtros y degradados creados
+// en cada fotograma son caros. Los brillos son "sprites" pre-renderizados que
+// solo se escalan, y los destellos grandes se hacen con CSS.
+(function () {
+  const FONT = '"Inter", "Cantarell", "Noto Sans", system-ui, sans-serif';
+  const TAU = Math.PI * 2;
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const easeOut = (x) => 1 - Math.pow(1 - x, 3);
+  const easeInOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const easeOutBack = (x) => 1 + 2.70158 * Math.pow(x - 1, 3) + 1.70158 * Math.pow(x - 1, 2);
+
+  const DRAW = 0.45; // segundos que tarda el trazo en llegar a la palabra
+  const BANDS = 16;
+
+  // Familia de trazos. Todos comparten grosor, brillo, color y ritmo de
+  // dibujo; cambia solo la forma, para que convivan sin chocar:
+  //  fluida   curva continua que pasa por todas las estrellas
+  //  arcos    guirnalda: cada tramo es un arco suave, todos hacia el mismo lado
+  //  estelar  líneas rectas entre estrellas, como un mapa del cielo
+  //  punteada la curva fluida hecha de puntos
+  //  hilo     la curva fluida acompañada de un hilo fino paralelo
+  const STYLES = ['fluida', 'arcos', 'estelar', 'punteada', 'hilo'];
+
+  function rngFrom(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function hash(str) {
+    let h = 2166136261;
+    for (const ch of str) h = Math.imul(h ^ ch.codePointAt(0), 16777619);
+    return h >>> 0;
+  }
+  function bez(a, c1, c2, b, u) {
+    const v = 1 - u;
+    const k0 = v * v * v, k1 = 3 * v * v * u, k2 = 3 * v * u * u, k3 = u * u * u;
+    return { x: k0 * a.x + k1 * c1.x + k2 * c2.x + k3 * b.x, y: k0 * a.y + k1 * c1.y + k2 * c2.y + k3 * b.y };
+  }
+
+  // Separa el verso en palabras y marca las que van entre paréntesis
+  // (coros / voces de fondo): "te quiero (te quiero)".
+  function tokenize(text) {
+    const out = [];
+    let inParen = false;
+    for (const raw of text.split(/\s+/).filter(Boolean)) {
+      const opens = raw.includes('(');
+      const closes = raw.includes(')');
+      out.push({ text: raw, bg: inParen || opens });
+      if (opens && !closes) inParen = true;
+      if (closes) inParen = false;
+    }
+    return out;
+  }
+
+  class Constellation {
+    constructor(canvas, dustCanvas) {
+      this.c = canvas;
+      this.ctx = canvas.getContext('2d');
+      this.dustCanvas = dustCanvas;
+      this.key = '';
+      this.title = '';
+      this.lines = [];
+      this.note = '';
+      this.status = 'idle';
+      this.cache = new Map();
+      // Música, ya suavizada (0..1). La rellena main.js.
+      this.audio = { bass: 0, mid: 0, high: 0, level: 0, bands: new Array(BANDS).fill(0) };
+      this.bursts = [];
+      this.showEq = true;
+      this.setAccent(null);
+      this.resize();
+      addEventListener('resize', () => this.resize());
+    }
+
+    // ---------- Brillos pre-renderizados ----------
+    makeSprite(rgb) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d');
+      const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, `rgba(${rgb},0.6)`);
+      gr.addColorStop(0.35, `rgba(${rgb},0.18)`);
+      gr.addColorStop(1, `rgba(${rgb},0)`);
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 64, 64);
+      return c;
+    }
+
+    setAccent(rgb) {
+      this.accent = rgb || '200,185,255';
+      this.spriteAccent = this.makeSprite(this.accent);
+      if (!this.spriteWhite) this.spriteWhite = this.makeSprite('255,255,255');
+    }
+
+    glow(x, y, r, alpha, white) {
+      if (alpha <= 0.005 || r <= 0) return;
+      const { ctx } = this;
+      ctx.globalAlpha = Math.min(1, alpha);
+      ctx.drawImage(white ? this.spriteWhite : this.spriteAccent, x - r, y - r, r * 2, r * 2);
+      ctx.globalAlpha = 1;
+    }
+
+    resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      this.w = innerWidth;
+      this.h = innerHeight;
+      this.c.width = Math.round(this.w * dpr);
+      this.c.height = Math.round(this.h * dpr);
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      this.cache.clear();
+      this.renderDust(dpr);
+    }
+
+    // Fondo de estrellas fijo en su propio canvas (se dibuja una sola vez; el
+    // CSS lo mueve despacio). Solo unas pocas parpadean en el canvas principal.
+    renderDust(dpr) {
+      const rng = rngFrom(7);
+      const d = this.dustCanvas;
+      if (d) {
+        d.width = Math.round(this.w * dpr);
+        d.height = Math.round(this.h * dpr);
+        const g = d.getContext('2d');
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        g.fillStyle = '#fff';
+        const n = Math.round((this.w * this.h) / 7000);
+        for (let i = 0; i < n; i++) {
+          g.globalAlpha = 0.12 + rng() * 0.35;
+          g.beginPath();
+          g.arc(rng() * this.w, rng() * this.h, 0.3 + rng() * 0.8, 0, TAU);
+          g.fill();
+        }
+      }
+      this.twinkles = Array.from({ length: 28 }, () => ({
+        x: rng() * this.w, y: rng() * this.h, r: 0.6 + rng() * 1.1,
+        ph: rng() * TAU, sp: 0.0008 + rng() * 0.0016,
+      }));
+      // Motas que suben despacio; cuántas se ven depende del volumen.
+      this.embers = Array.from({ length: 36 }, () => ({
+        x: rng() * this.w, off: rng(), sp: 0.012 + rng() * 0.03, r: 0.6 + rng() * 1.3,
+        sway: 6 + rng() * 18, ph: rng() * TAU, gate: rng(),
+      }));
+    }
+
+    setTrack(key, title) {
+      if (key === this.key) return;
+      this.key = key;
+      this.title = title || '';
+      this.lines = [];
+      this.note = '';
+      this.status = 'loading';
+      this.cache.clear();
+    }
+
+    // lines: [{ start, text, words?: [{ text, t }] }]  (words = tiempos reales)
+    setLyrics(lines, note) {
+      this.lines = lines || [];
+      this.status = this.lines.length ? 'synced' : 'none';
+      this.note = note || '';
+      this.cache.clear();
+      this.assignStyles();
+    }
+
+    // Un estilo por estrofa (no por verso), para que los cambios tengan
+    // sentido musical. Una estrofa empieza tras un verso vacío o una pausa
+    // larga. El estilo sale del texto de su primer verso, así que el
+    // estribillo, al repetirse, vuelve con el mismo trazo.
+    assignStyles() {
+      const norm = (s) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').trim();
+      let stanzaStyle = null, prevStyle = null, startNew = true;
+      this.lines.forEach((L, k) => {
+        const prev = this.lines[k - 1];
+        if (!L.text.trim()) { startNew = true; L.style = stanzaStyle || 'fluida'; return; }
+        if (prev && L.start - prev.start > 7) startNew = true;
+        if (startNew) {
+          let idx = hash(norm(L.text)) % STYLES.length;
+          if (STYLES[idx] === prevStyle) idx = (idx + 1) % STYLES.length;
+          prevStyle = stanzaStyle = STYLES[idx];
+          startNew = false;
+        }
+        L.style = stanzaStyle;
+      });
+    }
+
+    fontFor(size, strong, italic) {
+      return `${italic ? 'italic ' : ''}${strong ? 500 : 300} ${size}px ${FONT}`;
+    }
+
+    // ---------- Composición de cada verso (se calcula una vez) ----------
+    build(i) {
+      if (this.cache.has(i)) return this.cache.get(i);
+      const { w: W, h: H, ctx } = this;
+      let toks, start, end, still = false, style = 'fluida', exact = null;
+      if (i < 0) {
+        toks = tokenize(this.title);
+        start = -1e9; end = 1e9; still = true;
+      } else {
+        const L = this.lines[i];
+        style = L.style || 'fluida';
+        start = L.start;
+        const next = this.lines[i + 1];
+        end = next ? next.start : start + 6;
+        if (L.words && L.words.length) {
+          // Tiempos reales por palabra (LRCLIB): no hay que adivinar nada.
+          toks = tokenize(L.words.map((w) => w.text).join(' '));
+          exact = L.words.map((w) => w.t);
+          if (exact.length !== toks.length) { toks = tokenize(L.text); exact = null; }
+        } else {
+          toks = tokenize(L.text);
+        }
+      }
+      if (!toks.length) toks = [{ text: '♪', bg: false }];
+
+      const rng = rngFrom(hash(this.key + '|' + i));
+      const n = toks.length;
+      const base = clamp(W * 0.021, 15, 34);
+      const size = base * Math.min(1, Math.sqrt(8 / n));
+      const span = Math.min(W * 0.82, Math.max(W * 0.3, n * size * 4.4));
+      const x0 = (W - span) / 2;
+      const step = n > 1 ? span / (n - 1) : 0;
+      const cy = H * 0.57;
+      const amp = Math.min(H * 0.16, 160);
+
+      // Puntos sobre una ola suave (cada verso con su ritmo). "Estelar" los
+      // reparte más sueltos. Los coros se apartan hacia fuera, como un eco.
+      const wavePhase = rng() * TAU;
+      const waveFreq = 0.95 + rng() * 0.6;
+      let sign = rng() < 0.5 ? 1 : -1;
+      const pts = toks.map((tk, k) => {
+        sign = -sign;
+        let y = style === 'estelar'
+          ? cy + sign * amp * (0.25 + rng() * 0.6)
+          : cy + Math.sin(wavePhase + k * waveFreq) * amp * (style === 'arcos' ? 0.55 : 0.75) + (rng() - 0.5) * amp * 0.35;
+        if (tk.bg) y = clamp(y + (y < cy ? -1 : 1) * amp * 0.55, cy - amp * 1.35, cy + amp * 1.35);
+        return {
+          x: n > 1 ? x0 + k * step + (rng() - 0.5) * step * 0.35 : W / 2,
+          y,
+          ph: rng() * TAU,
+          drift: (tk.bg ? 4 : 2) + rng() * 3.5,
+        };
+      });
+
+      // Tiempos: reales si los hay; si no, el verso se reparte por longitud.
+      let times, sung;
+      if (exact) {
+        times = exact;
+        sung = Math.max(0.4, exact[exact.length - 1] - start + 0.4);
+      } else {
+        const weights = toks.map((tk) => tk.text.length + 1);
+        const total = weights.reduce((a, b) => a + b, 0);
+        sung = Math.min((end - start) * 0.92, n * 0.42 + 0.5);
+        let acc = 0;
+        times = weights.map((wt) => {
+          const t = start + (sung * acc) / total;
+          acc += wt;
+          return t;
+        });
+      }
+
+      const items = toks.map((tk, k) => {
+        const s = tk.bg ? size * 0.82 : size;
+        ctx.font = this.fontFor(s, false, tk.bg);
+        const half = ctx.measureText(tk.text).width / 2 + 6;
+        return {
+          word: tk.text,
+          bg: tk.bg,
+          half,
+          above: pts[k].y < cy,
+          t: times[k],
+          sparks: Array.from({ length: 7 }, () => ({
+            ang: rng() * TAU, spd: 16 + rng() * 34, r: 0.6 + rng() * 1.1,
+          })),
+        };
+      });
+
+      const layout = { items, pts, size, start, end, sung, still, style };
+      this.cache.set(i, layout);
+      return layout;
+    }
+
+    livePoint(p, now) {
+      return {
+        x: p.x + Math.sin(now * 0.0006 + p.ph) * p.drift,
+        y: p.y + Math.cos(now * 0.0005 + p.ph * 1.3) * p.drift * 0.8,
+      };
+    }
+
+    // Tramo k (de la estrella k-1 a la k). Los medios de la música hacen que
+    // la línea vibre como una cuerda.
+    samples(live, k, style, now) {
+      const a = live[k - 1], b = live[k];
+      let c1, c2;
+      if (style === 'estelar') {
+        c1 = { x: a.x + (b.x - a.x) / 3, y: a.y + (b.y - a.y) / 3 };
+        c2 = { x: a.x + (b.x - a.x) * 2 / 3, y: a.y + (b.y - a.y) * 2 / 3 };
+      } else if (style === 'arcos') {
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const len = Math.hypot(dx, dy) || 1;
+        let nx = -dy / len, ny = dx / len;
+        if (ny > 0) { nx = -nx; ny = -ny; }
+        const bow = len * 0.28;
+        c1 = { x: a.x + dx * 0.25 + nx * bow, y: a.y + dy * 0.25 + ny * bow };
+        c2 = { x: b.x - dx * 0.25 + nx * bow, y: b.y - dy * 0.25 + ny * bow };
+      } else {
+        // Catmull-Rom: curva continua sin esquinas entre todas las estrellas.
+        const p0 = live[k - 2] || a, p3 = live[k + 1] || b;
+        const T = 0.9 / 6;
+        c1 = { x: a.x + (b.x - p0.x) * T, y: a.y + (b.y - p0.y) * T };
+        c2 = { x: b.x - (p3.x - a.x) * T, y: b.y - (p3.y - a.y) * T };
+      }
+      const vib = this.audio.mid * 3.2;
+      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len, ny = dx / len;
+      const out = [];
+      const N = 22;
+      for (let s = 0; s <= N; s++) {
+        const u = s / N;
+        const p = bez(a, c1, c2, b, u);
+        if (vib > 0.05) {
+          const d = Math.sin(u * Math.PI) * Math.sin(now * 0.028 + k * 1.7 + u * 9) * vib;
+          p.x += nx * d;
+          p.y += ny * d;
+        }
+        out.push(p);
+      }
+      return out;
+    }
+
+    // Añade al path actual el trozo [0, prog] de la polilínea; devuelve la punta.
+    trace(pts, prog) {
+      const { ctx } = this;
+      let total = 0;
+      const lens = [];
+      for (let s = 1; s < pts.length; s++) {
+        const l = Math.hypot(pts[s].x - pts[s - 1].x, pts[s].y - pts[s - 1].y);
+        lens.push(l);
+        total += l;
+      }
+      let left = total * prog;
+      ctx.moveTo(pts[0].x, pts[0].y);
+      let head = pts[0];
+      for (let s = 1; s < pts.length && left > 0; s++) {
+        const l = lens[s - 1];
+        const f = l > 0 ? Math.min(1, left / l) : 1;
+        head = { x: pts[s - 1].x + (pts[s].x - pts[s - 1].x) * f, y: pts[s - 1].y + (pts[s].y - pts[s - 1].y) * f };
+        ctx.lineTo(head.x, head.y);
+        left -= l;
+      }
+      return head;
+    }
+
+    star(x, y, r, alpha, rot) {
+      const { ctx } = this;
+      this.glow(x, y, r * 3.2, alpha);
+      this.glow(x, y, r * 1.4, alpha, true);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#fff';
+      // Estrella de 4 puntas con lados curvos hacia dentro.
+      const ray = (len, wid) => {
+        ctx.beginPath();
+        ctx.moveTo(0, -len);
+        ctx.quadraticCurveTo(wid, -wid, len, 0);
+        ctx.quadraticCurveTo(wid, wid, 0, len);
+        ctx.quadraticCurveTo(-wid, wid, -len, 0);
+        ctx.quadraticCurveTo(-wid, -wid, 0, -len);
+        ctx.fill();
+      };
+      ray(r, r * 0.16);
+      ctx.rotate(TAU / 8);
+      ctx.globalAlpha = alpha * 0.55;
+      ray(r * 0.55, r * 0.1);
+      ctx.restore();
+    }
+
+    // Aura de la estrella actual: 32 rayos que siguen el espectro de la música.
+    aura(x, y, r, alpha) {
+      const { ctx } = this;
+      const B = this.audio.bands;
+      let energy = 0;
+      for (const v of B) energy += v;
+      if (energy < 0.3) return;
+      ctx.beginPath();
+      const rays = BANDS * 2;
+      for (let i = 0; i < rays; i++) {
+        const v = B[i < BANDS ? i : rays - 1 - i]; // espejo: graves arriba y abajo
+        const ang = (i / rays) * TAU - Math.PI / 2;
+        const r0 = r * 1.5, r1 = r0 + 3 + v * r * 2.2;
+        ctx.moveTo(x + Math.cos(ang) * r0, y + Math.sin(ang) * r0);
+        ctx.lineTo(x + Math.cos(ang) * r1, y + Math.sin(ang) * r1);
+      }
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = `rgba(${this.accent},${0.55 * alpha})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    // ---------- Dibujo de un verso ----------
+    drawLayout(L, t, alpha, now, exit = 0) {
+      if (alpha <= 0.01) return;
+      const { ctx } = this;
+      const A = this.audio;
+      const live = L.pts.map((p) => this.livePoint(p, now));
+      const since = (k) => (L.still ? 99 : t - L.items[k].t);
+
+      let current = -1;
+      L.items.forEach((_, k) => { if (since(k) >= 0) current = k; });
+      const active = !L.still && t < L.start + L.sung + 1.2;
+
+      ctx.save();
+      if (exit > 0) {
+        // Al irse, el verso sube un poco y se desvanece.
+        const s = 1 + exit * 0.04;
+        ctx.translate(this.w / 2, this.h * 0.57 - exit * 30);
+        ctx.scale(s, s);
+        ctx.translate(-this.w / 2, -this.h * 0.57);
+      }
+
+      // Trazos: los de la voz principal y, aparte, los que llevan a un coro.
+      const main = [], echo = [], heads = [];
+      for (let k = 1; k < L.items.length; k++) {
+        const prog = L.still ? 1 : clamp((since(k) + DRAW) / DRAW);
+        if (prog <= 0) continue;
+        const seg = { pts: this.samples(live, k, L.style, now), e: easeInOut(prog) };
+        (L.items[k].bg || L.items[k - 1].bg ? echo : main).push(seg);
+        if (prog < 1) heads.push(seg);
+      }
+
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      const tips = [];
+      for (const seg of main) {
+        const h = this.trace(seg.pts, seg.e);
+        if (heads.includes(seg)) tips.push(h);
+      }
+      // Brillo ancho que respira con el volumen y se ensancha con los graves.
+      ctx.strokeStyle = `rgba(${this.accent},${(0.12 + 0.22 * A.level) * alpha})`;
+      ctx.lineWidth = 7 + 6 * A.bass;
+      ctx.stroke();
+      if (L.style === 'punteada') {
+        ctx.setLineDash([0.1, 6]);
+        ctx.lineWidth = 2.2 + 0.8 * A.mid;
+      } else {
+        ctx.lineWidth = 1.3 + 0.6 * A.mid;
+      }
+      ctx.strokeStyle = `rgba(255,255,255,${0.82 * alpha})`;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (L.style === 'hilo') {
+        // Hilo fino que acompaña a la curva, un poco separado.
+        ctx.beginPath();
+        for (const { pts, e } of main) {
+          const shifted = pts.map((p, s) => {
+            const q = pts[Math.min(pts.length - 1, s + 1)], r = pts[Math.max(0, s - 1)];
+            const dx = q.x - r.x, dy = q.y - r.y, l = Math.hypot(dx, dy) || 1;
+            return { x: p.x - (dy / l) * 6, y: p.y + (dx / l) * 6 };
+          });
+          this.trace(shifted, e);
+        }
+        ctx.strokeStyle = `rgba(${this.accent},${0.45 * alpha})`;
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+
+      // Coros: línea discontinua y fina, del color de acento.
+      if (echo.length) {
+        ctx.beginPath();
+        for (const seg of echo) {
+          const h = this.trace(seg.pts, seg.e);
+          if (heads.includes(seg)) tips.push(h);
+        }
+        ctx.setLineDash([5, 6]);
+        ctx.strokeStyle = `rgba(${this.accent},${0.7 * alpha})`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Cometa en la punta del trazo que se está dibujando.
+      for (const h of tips) {
+        this.glow(h.x, h.y, 16 + 10 * A.bass, alpha);
+        this.glow(h.x, h.y, 5, alpha, true);
+      }
+
+      // Onda y chispas al aparecer cada palabra.
+      L.items.forEach((it, k) => {
+        const dt = since(k);
+        if (L.still || dt < 0 || dt > 1.1) return;
+        const p = live[k];
+        if (dt < 0.7) {
+          const q = dt / 0.7;
+          ctx.strokeStyle = `rgba(${this.accent},${(1 - q) * 0.55 * alpha})`;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 4 + easeOut(q) * 30, 0, TAU);
+          ctx.stroke();
+        }
+        const q = dt / 1.1;
+        ctx.fillStyle = it.bg ? `rgb(${this.accent})` : '#fff';
+        for (const s of it.sparks) {
+          const d = s.spd * easeOut(q);
+          ctx.globalAlpha = (1 - q) * 0.85 * alpha;
+          ctx.beginPath();
+          ctx.arc(p.x + Math.cos(s.ang) * d, p.y + Math.sin(s.ang) * d + q * q * 6, s.r * (1 - q * 0.5), 0, TAU);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      });
+
+      // Estrellas pasadas y palabras.
+      ctx.textAlign = 'center';
+      L.items.forEach((it, k) => {
+        const dt = since(k);
+        if (dt < 0) return;
+        const p = live[k];
+        const isCur = active && k === current;
+        const ap = clamp(dt / 0.4);
+        const a = alpha * Math.min(1, ap * 1.8);
+
+        if (!isCur) {
+          this.glow(p.x, p.y, 7 + 7 * A.bass, a * (0.5 + 0.4 * A.bass));
+          ctx.globalAlpha = a * 0.95;
+          ctx.fillStyle = it.bg ? `rgb(${this.accent})` : '#fff';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, it.bg ? 1.4 : 1.8, 0, TAU);
+          ctx.fill();
+        }
+
+        const size = (it.bg ? L.size * 0.82 : L.size) * (isCur ? 1.2 : 1);
+        const pop = 0.75 + 0.25 * easeOutBack(ap);
+        const lift = (1 - easeOut(ap)) * 10;
+        const lx = clamp(p.x, it.half + 8, this.w - it.half - 8);
+        const ly = it.above ? p.y - size * 0.9 - lift : p.y + size * 1.5 + lift;
+        ctx.save();
+        ctx.translate(lx, ly);
+        ctx.scale(pop, pop);
+        ctx.font = this.fontFor(size, isCur, it.bg);
+        if (isCur) {
+          // Halo detrás de la palabra actual (sin shadowBlur), late con los graves.
+          ctx.globalAlpha = a * (0.3 + 0.12 * Math.sin(now * 0.005) + 0.35 * A.bass);
+          ctx.fillStyle = `rgb(${this.accent})`;
+          ctx.fillText(it.word, 0, 1.5);
+        }
+        ctx.globalAlpha = a * (isCur ? 1 : it.bg ? 0.7 : 0.78);
+        ctx.fillStyle = it.bg && !isCur ? `rgb(${this.accent})` : '#fff';
+        ctx.fillText(it.word, 0, 0);
+        ctx.restore();
+      });
+      ctx.globalAlpha = 1;
+
+      if (current >= 0 && (active || L.still)) {
+        const k = L.still ? L.items.length - 1 : current;
+        const p = live[k];
+        const born = L.still ? 1 : easeOutBack(clamp(since(k) / 0.35));
+        const r = L.size * 0.55 * (1 + 0.08 * Math.sin(now * 0.004) + 0.5 * A.bass) * born;
+        if (!L.still) this.aura(p.x, p.y, L.size * 0.55, alpha * born);
+        this.star(p.x, p.y, r, alpha, now * 0.0004);
+        if (exit === 0) this.starPos = { x: p.x, y: p.y };
+      }
+      ctx.restore();
+    }
+
+    // ---------- Música ----------
+    onBeat(now) {
+      const p = this.starPos || { x: this.w / 2, y: this.h * 0.57 };
+      const rng = rngFrom(Math.floor(now));
+      this.bursts.push({
+        at: now, x: p.x, y: p.y,
+        rays: Array.from({ length: 10 }, () => ({ ang: rng() * TAU, spd: 40 + rng() * 70, r: 0.7 + rng() })),
+      });
+      if (this.bursts.length > 6) this.bursts.shift();
+    }
+
+    drawBursts(now) {
+      const { ctx } = this;
+      this.bursts = this.bursts.filter((b) => now - b.at < 900);
+      for (const b of this.bursts) {
+        const q = (now - b.at) / 900;
+        ctx.strokeStyle = `rgba(${this.accent},${(1 - q) * 0.5})`;
+        ctx.lineWidth = 1.5 * (1 - q) + 0.3;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 12 + easeOut(q) * 110, 0, TAU);
+        ctx.stroke();
+        ctx.fillStyle = '#fff';
+        for (const r of b.rays) {
+          const d = 14 + r.spd * easeOut(q);
+          ctx.globalAlpha = (1 - q) * 0.8;
+          ctx.beginPath();
+          ctx.arc(b.x + Math.cos(r.ang) * d, b.y + Math.sin(r.ang) * d, r.r * (1 - q * 0.6), 0, TAU);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    drawTwinkles(now) {
+      const { ctx } = this;
+      const hi = this.audio.high;
+      ctx.fillStyle = '#fff';
+      for (const d of this.twinkles) {
+        // Los agudos hacen que el cielo centellee más.
+        ctx.globalAlpha = Math.min(1, 0.1 + 0.6 * Math.pow(0.5 + 0.5 * Math.sin(now * d.sp + d.ph), 3) + 0.5 * hi);
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.r * (1 + 0.8 * hi), 0, TAU);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // Motas que suben desde abajo; con más volumen aparecen más y más rápido.
+    drawEmbers(now) {
+      const { ctx } = this;
+      const lv = this.audio.level;
+      if (lv < 0.05) return;
+      ctx.fillStyle = `rgb(${this.accent})`;
+      for (const e of this.embers) {
+        if (e.gate > lv * 1.3) continue;
+        const y = this.h - ((now * e.sp * (0.6 + lv) * 0.06 + e.off * this.h) % (this.h * 1.1));
+        const x = e.x + Math.sin(now * 0.001 + e.ph) * e.sway;
+        const fade = clamp((this.h - y) / (this.h * 0.25)) * clamp(y / (this.h * 0.4));
+        ctx.globalAlpha = fade * (0.25 + 0.5 * lv);
+        ctx.beginPath();
+        ctx.arc(x, y, e.r, 0, TAU);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // Ecualizador pequeño junto a la canción (abajo a la derecha).
+    drawEq() {
+      if (!this.showEq) return;
+      const { ctx } = this;
+      const B = this.audio.bands;
+      const bw = 3, gap = 3, hMax = 26;
+      const x0 = this.w - 24 - BANDS * (bw + gap);
+      const yb = this.h - 30;
+      ctx.fillStyle = `rgba(${this.accent},0.85)`;
+      for (let i = 0; i < BANDS; i++) {
+        const hgt = 2 + B[i] * hMax;
+        ctx.globalAlpha = 0.35 + 0.65 * B[i];
+        ctx.fillRect(x0 + i * (bw + gap), yb - hgt, bw, hgt);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    drawNote(text) {
+      const { ctx } = this;
+      ctx.save();
+      ctx.globalAlpha = 0.5;
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'center';
+      ctx.font = `300 13px ${FONT}`;
+      ctx.fillText(text, this.w / 2, this.h * 0.57 + Math.min(this.h * 0.16, 160) + 80);
+      ctx.restore();
+    }
+
+    // t = segundo de la canción, now = reloj para animaciones continuas
+    draw(t, now) {
+      const { ctx } = this;
+      ctx.clearRect(0, 0, this.w, this.h);
+      this.drawTwinkles(now);
+      this.drawEmbers(now);
+      this.drawBursts(now);
+      if (!this.key) return;
+      this.drawEq();
+
+      if (!this.lines.length) {
+        this.drawLayout(this.build(-1), t, 0.9, now);
+        if (this.status === 'none') this.drawNote('sin letra sincronizada');
+        return;
+      }
+
+      let i = -1;
+      for (let k = 0; k < this.lines.length; k++) {
+        if (this.lines[k].start <= t) i = k; else break;
+      }
+
+      if (i < 0) {
+        const fade = clamp((this.lines[0].start - t) / 0.6);
+        this.drawLayout(this.build(-1), t, 0.9 * fade, now, 1 - fade);
+        return;
+      }
+
+      if (this.note) this.drawNote(this.note);
+      const cur = this.build(i);
+      let a = clamp((t - cur.start + 0.15) / 0.3);
+      const restAfter = cur.start + cur.sung + 4;
+      if (t > restAfter) a *= Math.max(0.35, 1 - (t - restAfter) / 2);
+      const out = clamp((t - cur.start) / 0.8);
+      if (out < 1) this.drawLayout(this.build(i - 1), t, (1 - out) * (i === 0 ? 0.9 : 1), now, easeOut(out));
+      this.drawLayout(cur, t, a, now);
+    }
+  }
+
+  window.Constellation = Constellation;
+})();
