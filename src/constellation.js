@@ -1923,23 +1923,39 @@
         for (let y = 0; y < PH; y += 3) g.fillRect(0, y, PW, 1);
       }
 
-      // Colores del resaltado: fondo y letra cambian en cada palabra.
-      const HL = [
+      // Resaltado de cada palabra (sin reescribirla): o se le pinta el fondo
+      // con rotulador fluorescente transparente, o la propia palabra cambia
+      // de color. Se elige al azar en cada una y el color no se repite seguido.
+      // En el collage el recorte entero cambia de color (fondo y letra).
+      const CHIP = [
         ['#ff2d6f', '#ffffff'], ['#ffe14a', '#d0102b'], ['#111014', '#ff3b5c'], ['#ff7ab8', '#2a0717'],
         ['#2de2e6', '#16101e'], ['#ff8a1f', '#ffffff'], ['#b8ff3c', '#18161c'], ['#ffffff', '#e0115f'],
         ['#e0115f', '#ffe14a'], ['#7b5cff', '#ffffff'],
       ];
-      let last = -1;
+      const MARK = ['#ffe14a', '#ff7ab8', '#ff3d8b', '#9dff5a', '#ffa53d', '#5ee8ff', '#c69bff'];
+      const INK = style === 'terminal'
+        ? ['#ff4f8b', '#ffe14a', '#5ee8ff', '#ff9a3d', '#c69bff']
+        : ['#e0115f', '#d7261e', '#1f5bff', '#ff6a00', '#0e9f4d', '#8a2be2'];
+      const pickFrom = (list, prev) => {
+        let i = Math.floor(rng() * list.length);
+        if (list[i] === prev) i = (i + 1) % list.length;
+        return list[i];
+      };
+      let lastMark = null, lastInk = null, lastChip = -1;
       const found = slots.map((s) => placed[Math.min(s, placed.length - 1)]).map((p) => {
-        let pi = Math.floor(rng() * HL.length);
-        if (pi === last) pi = (pi + 1) % HL.length;
-        last = pi;
+        let ci = Math.floor(rng() * CHIP.length);
+        if (ci === lastChip) ci = (ci + 1) % CHIP.length;
+        lastChip = ci;
+        const mode = style === 'collage' ? 'chip' : rng() < 0.6 ? 'fondo' : 'color';
+        const mark = mode === 'fondo' ? (lastMark = pickFrom(MARK, lastMark)) : null;
+        const recolor = mode === 'color' ? (lastInk = pickFrom(INK, lastInk)) : null;
         return {
           ...p,
           cx: p.x + p.w / 2,
           cy: p.y - p.size * 0.32 + (p.dy || 0),
-          hl: (rng() - 0.5) * 0.06, // inclinación del resaltado
-          bg: HL[pi][0], fg: HL[pi][1],
+          hl: (rng() - 0.5) * 0.05, // inclinación del rotulador
+          mode, mark, recolor,
+          bg: CHIP[ci][0], fg: CHIP[ci][1],
         };
       });
       return { canvas: c, PW, PH, targets: found, rot: (rng() - 0.5) * 0.05, style };
@@ -2140,40 +2156,51 @@
         const h = L.still || hold ? 1 : clamp((t - L.items[k].t + 0.06) / 0.26);
         const isCur = k === cur;
         ctx.save();
-        ctx.translate(P.cx, P.cy);
-        ctx.font = P.bold;
-        const bw = ctx.measureText(P.text).width;
         if (pg.style === 'collage') {
+          // El recorte se levanta y cambia de color (fondo y letra).
+          ctx.translate(P.cx, P.cy);
+          ctx.font = P.font;
           const lift = 1 + 0.3 * easeOutBack(h) * (isCur ? 1 : 0.3);
           ctx.rotate(P.rot * (1 - 0.6 * h));
           ctx.scale(lift, lift);
-          const cw = bw + P.size * 0.6;
           ctx.globalAlpha = a * 0.5;
           ctx.fillStyle = '#000';
-          ctx.fillRect(-cw / 2 + 5, -P.size * 0.62 + 7, cw, P.size * 1.24);
+          ctx.fillRect(-P.w / 2 + 5, -P.size * 0.62 + 7, P.w, P.size * 1.24);
           ctx.globalAlpha = a;
           ctx.fillStyle = h > 0.3 ? P.bg : P.chip;
-          ctx.fillRect(-cw / 2, -P.size * 0.62, cw, P.size * 1.24);
+          ctx.fillRect(-P.w / 2, -P.size * 0.62, P.w, P.size * 1.24);
           ctx.fillStyle = h > 0.3 ? P.fg : P.ink;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(P.text, 0, 0);
         } else {
-          // Resaltado que se pasa de izquierda a derecha, un poco torcido.
-          ctx.rotate(P.hl);
-          const padX = P.size * 0.22;
-          const full = bw + padX * 2;
-          const ww = full * easeOut(h);
-          ctx.globalAlpha = a * (isCur ? 1 : 0.85);
-          ctx.fillStyle = P.bg;
-          ctx.fillRect(-full / 2, -P.size * 0.56, ww, P.size * 1.08);
-          // Segunda pasada más estrecha: textura de rotulador.
-          ctx.globalAlpha = a * 0.25;
-          ctx.fillRect(-full / 2 + 2, -P.size * 0.46, ww * 0.97, P.size * 0.9);
-          ctx.globalAlpha = a;
-          // La letra cambia de color a medida que pasa el resaltado.
-          ctx.fillStyle = h > 0.5 ? P.fg : P.ink;
+          // La palabra del propio texto, en su sitio: se toma su línea base.
+          ctx.translate(P.x, P.y + (P.dy || 0));
+          if (P.rot) ctx.rotate(P.rot);
+          if (P.mode === 'fondo') {
+            // Rotulador fluorescente: se mezcla con el papel (multiplicar),
+            // así la tinta de la palabra se sigue viendo debajo. En la
+            // pantalla de ordenador, al revés (aclarar).
+            const padX = P.size * 0.2;
+            const full = P.tw + padX * 2;
+            const ww = full * easeOut(h);
+            ctx.rotate(P.hl);
+            ctx.globalCompositeOperation = pg.style === 'terminal' ? 'screen' : 'multiply';
+            ctx.globalAlpha = a * (pg.style === 'terminal' ? 0.55 : 0.9) * (isCur ? 1 : 0.85);
+            ctx.fillStyle = P.mark;
+            ctx.fillRect(-padX, -P.size * 0.86, ww, P.size * 1.14);
+            ctx.globalAlpha *= 0.35;
+            ctx.fillRect(-padX + 2, -P.size * 0.78, ww * 0.97, P.size * 0.98);
+          } else {
+            // Cambio de color de la misma palabra (misma letra, mismo sitio).
+            ctx.globalAlpha = a * easeOut(h);
+            ctx.font = P.font;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'alphabetic';
+            ctx.fillStyle = P.recolor;
+            ctx.fillText(P.text, 0, 0);
+          }
         }
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(P.text, 0, 0);
         ctx.restore();
       }
       ctx.restore();
