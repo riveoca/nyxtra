@@ -7,6 +7,10 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Añadido
+
+- Bajo la barra de la canción se ve el tiempo que va y el que falta.
+
 ### Corregido
 
 - El modo ambiente tardaba unos 3 s en aparecer y daba un tirón al hacerlo: la ventana oculta
@@ -19,8 +23,7 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Cambiado
 
-- Trazos un poco más gruesos en todos los estilos y la hora con letra algo más gruesa.
-- Bajo la barra de la canción se ve el tiempo que va y el que falta.
+- Trazos un poco más gruesos en todos los estilos, y la hora y la fecha en negrita.
 - La letra en lista ocupa una franja más pequeña, centrada en la parte de abajo (verso anterior,
   actual y siguiente) y con el texto centrado. La constelación recupera el espacio del centro.
 
