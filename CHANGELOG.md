@@ -7,6 +7,8 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [1.2.1] - 2026-12-05
+
 ### Corregido
 
 - La 1.2.0 no llegó a publicar instaladores: faltaba la librería de la bandeja del sistema para
@@ -87,8 +89,9 @@ Primera versión.
 - Vigilante en segundo plano de unos 4 MB que arranca con la sesión.
 - Instaladores `.deb` y `.exe` generados con GitHub Actions.
 
-[Sin publicar]: https://github.com/riveoca/nyxtra/compare/v1.2.0...HEAD
+[Sin publicar]: https://github.com/riveoca/nyxtra/compare/v1.2.1...HEAD
 [1.0.0]: https://github.com/riveoca/nyxtra/releases/tag/v1.0.0
 [1.0.1]: https://github.com/riveoca/nyxtra/compare/v1.0.0...v1.0.1
 [1.1.0]: https://github.com/riveoca/nyxtra/compare/v1.0.1...v1.1.0
 [1.2.0]: https://github.com/riveoca/nyxtra/compare/v1.1.0...v1.2.0
+[1.2.1]: https://github.com/riveoca/nyxtra/compare/v1.2.0...v1.2.1
