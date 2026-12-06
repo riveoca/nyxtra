@@ -23,7 +23,10 @@
   //  estelar  líneas rectas entre estrellas, como un mapa del cielo
   //  punteada la curva fluida hecha de puntos
   //  hilo     la curva fluida acompañada de un hilo fino paralelo
-  const STYLES = ['fluida', 'arcos', 'estelar', 'punteada', 'hilo'];
+  //  electrica un rayo que chisporrotea entre estrellas; más nervioso con más volumen
+  //  cuerda   cuerda de guitarra tensada: se "pulsa" al llegar cada palabra y vibra
+  //  senal    onda de osciloscopio que recorre el trazo, más alta con más volumen
+  const STYLES = ['fluida', 'arcos', 'estelar', 'punteada', 'hilo', 'electrica', 'cuerda', 'senal'];
 
   function rngFrom(seed) {
     let a = seed >>> 0;
@@ -417,10 +420,11 @@
 
     // Tramo k (de la estrella k-1 a la k). Los medios de la música hacen que
     // la línea vibre como una cuerda.
-    samples(live, k, style, now) {
+    // `age`: segundos desde que el trazo llegó a la estrella k (para la cuerda).
+    samples(live, k, style, now, age = 9) {
       const a = live[k - 1], b = live[k];
       let c1, c2;
-      if (style === 'estelar') {
+      if (style === 'estelar' || style === 'electrica' || style === 'cuerda') {
         c1 = { x: a.x + (b.x - a.x) / 3, y: a.y + (b.y - a.y) / 3 };
         c2 = { x: a.x + (b.x - a.x) * 2 / 3, y: a.y + (b.y - a.y) * 2 / 3 };
       } else if (style === 'arcos') {
@@ -438,22 +442,77 @@
         c1 = { x: a.x + (b.x - p0.x) * T, y: a.y + (b.y - p0.y) * T };
         c2 = { x: b.x - (p3.x - a.x) * T, y: b.y - (p3.y - a.y) * T };
       }
-      const vib = this.quality === 'low' ? 0 : this.audio.mid * 3.2;
+      const A = this.audio;
+      const low = this.quality === 'low';
+      const vib = low ? 0 : A.mid * 3.2;
       const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
       const nx = -dy / len, ny = dx / len;
       const out = [];
-      const N = this.quality === 'low' ? 12 : 22;
+      const N = style === 'electrica' ? 14 : style === 'senal' ? Math.max(24, Math.round(len / 5)) : low ? 12 : 22;
+      // Rayo: cada ~70 ms cambia de forma (los extremos quedan fijos).
+      const zap = style === 'electrica' ? rngFrom(hash(this.key + ':' + k + ':' + Math.floor(now / 70))) : null;
+      const pluck = Math.exp(-Math.max(0, age) * 2.4); // cuerda: golpe que se apaga
       for (let s = 0; s <= N; s++) {
         const u = s / N;
         const p = bez(a, c1, c2, b, u);
-        if (vib > 0.05) {
-          const d = Math.sin(u * Math.PI) * Math.sin(now * 0.028 + k * 1.7 + u * 9) * vib;
+        let d = 0;
+        if (style === 'cuerda') {
+          // Modo fundamental + segundo armónico, como una cuerda real.
+          d = Math.sin(Math.PI * u) * Math.sin(now * 0.034 + k) * (8 * pluck + 2.5 * A.mid)
+            + Math.sin(2 * Math.PI * u) * Math.sin(now * 0.051 + k * 2) * (3.5 * pluck);
+        } else if (style === 'electrica') {
+          if (s > 0 && s < N) d = (zap() - 0.5) * Math.min(len * 0.2, 28) * (0.6 + 0.9 * A.level);
+        } else if (style === 'senal') {
+          d = Math.sin((u * len) / 9 - now * 0.012) * (2.5 + 7 * A.level) * Math.sin(Math.PI * u);
+        } else if (vib > 0.05) {
+          d = Math.sin(u * Math.PI) * Math.sin(now * 0.028 + k * 1.7 + u * 9) * vib;
+        }
+        if (d) {
           p.x += nx * d;
           p.y += ny * d;
         }
         out.push(p);
       }
       return out;
+    }
+
+    // Eléctrica: de vez en cuando sale una ramita del rayo, como una chispa.
+    electricForks(segs, alpha, now) {
+      if (this.quality === 'low') return;
+      const { ctx } = this;
+      const tick = Math.floor(now / 90);
+      ctx.beginPath();
+      segs.forEach((seg, i) => {
+        if (seg.e < 1) return;
+        const r = rngFrom(hash(this.key + '~' + i + '~' + tick));
+        if (r() > 0.35 + 0.4 * this.audio.level) return;
+        const p = seg.pts[1 + Math.floor(r() * (seg.pts.length - 2))];
+        let ang = r() * TAU, x = p.x, y = p.y;
+        ctx.moveTo(x, y);
+        for (let s = 0; s < 3; s++) {
+          ang += (r() - 0.5) * 1.6;
+          const d = 6 + r() * 10;
+          x += Math.cos(ang) * d;
+          y += Math.sin(ang) * d;
+          ctx.lineTo(x, y);
+        }
+      });
+      ctx.strokeStyle = `rgba(255,255,255,${0.7 * alpha})`;
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+    }
+
+    // Brillo y grosor del trazo según el estilo (la eléctrica parpadea).
+    strokeLook(style, now) {
+      const A = this.audio;
+      if (style === 'electrica') {
+        const f = 0.65 + 0.35 * rngFrom(Math.floor(now / 70))();
+        return { glowA: 0.22 + 0.3 * A.level, glowW: 9 + 7 * A.bass, coreW: 1.6 + 0.6 * A.mid, coreA: 0.95 * f };
+      }
+      if (style === 'cuerda') return { glowA: 0.1 + 0.18 * A.level, glowW: 5 + 4 * A.bass, coreW: 1.1, coreA: 0.9 };
+      if (style === 'senal') return { glowA: 0.14 + 0.24 * A.level, glowW: 6 + 5 * A.bass, coreW: 1.2, coreA: 0.85 };
+      if (style === 'punteada') return { glowA: 0.12 + 0.22 * A.level, glowW: 7 + 6 * A.bass, coreW: 2.2 + 0.8 * A.mid, coreA: 0.82 };
+      return { glowA: 0.12 + 0.22 * A.level, glowW: 7 + 6 * A.bass, coreW: 1.3 + 0.6 * A.mid, coreA: 0.82 };
     }
 
     // Añade al path actual el trozo [0, prog] de la polilínea; devuelve la punta.
@@ -585,7 +644,7 @@
       for (let k = 1; k < L.items.length; k++) {
         const prog = L.still ? 1 : clamp((since(k) + DRAW) / DRAW);
         if (prog <= 0) continue;
-        const seg = { pts: this.samples(live, k, L.style, now), e: easeInOut(prog) };
+        const seg = { pts: this.samples(live, k, L.style, now, L.still ? 9 : since(k)), e: easeInOut(prog) };
         (L.items[k].bg || L.items[k - 1].bg ? echo : main).push(seg);
         if (prog < 1) heads.push(seg);
       }
@@ -599,18 +658,16 @@
         if (heads.includes(seg)) tips.push(h);
       }
       // Brillo ancho que respira con el volumen y se ensancha con los graves.
-      ctx.strokeStyle = `rgba(${this.accent},${(0.12 + 0.22 * A.level) * alpha})`;
-      ctx.lineWidth = 7 + 6 * A.bass;
+      const look = this.strokeLook(L.style, now);
+      ctx.strokeStyle = `rgba(${this.accent},${look.glowA * alpha})`;
+      ctx.lineWidth = look.glowW;
       ctx.stroke();
-      if (L.style === 'punteada') {
-        ctx.setLineDash([0.1, 6]);
-        ctx.lineWidth = 2.2 + 0.8 * A.mid;
-      } else {
-        ctx.lineWidth = 1.3 + 0.6 * A.mid;
-      }
-      ctx.strokeStyle = `rgba(255,255,255,${0.82 * alpha})`;
+      if (L.style === 'punteada') ctx.setLineDash([0.1, 6]);
+      ctx.lineWidth = look.coreW;
+      ctx.strokeStyle = `rgba(255,255,255,${look.coreA * alpha})`;
       ctx.stroke();
       ctx.setLineDash([]);
+      if (L.style === 'electrica') this.electricForks(main, alpha, now);
 
       if (L.style === 'hilo') {
         // Hilo fino que acompaña a la curva, un poco separado.
@@ -819,20 +876,22 @@
       const tips = [], drawn = [];
       for (let k = 1; k < live.length; k++) {
         const prog = clamp((now - I.stars[k].t) / (DRAW * 1000));
-        const pts = this.samples(live, k, I.style, now);
+        const pts = this.samples(live, k, I.style, now, (now - I.stars[k].t) / 1000);
         const e = easeInOut(prog);
         const h = this.trace(pts, e);
         drawn.push({ pts, e });
         if (prog < 1) tips.push(h);
       }
-      ctx.strokeStyle = `rgba(${this.accent},${(0.12 + 0.22 * A.level) * a})`;
-      ctx.lineWidth = 7 + 6 * A.bass;
+      const look = this.strokeLook(I.style, now);
+      ctx.strokeStyle = `rgba(${this.accent},${look.glowA * a})`;
+      ctx.lineWidth = look.glowW;
       ctx.stroke();
       if (I.style === 'punteada') ctx.setLineDash([0.1, 6]);
-      ctx.lineWidth = (I.style === 'punteada' ? 2.2 : 1.3) + 0.6 * A.mid;
-      ctx.strokeStyle = `rgba(255,255,255,${0.82 * a})`;
+      ctx.lineWidth = look.coreW;
+      ctx.strokeStyle = `rgba(255,255,255,${look.coreA * a})`;
       ctx.stroke();
       ctx.setLineDash([]);
+      if (I.style === 'electrica') this.electricForks(drawn, a, now);
       if (I.style === 'hilo') {
         ctx.beginPath();
         for (const { pts, e } of drawn) {
