@@ -29,7 +29,7 @@
     ],
     "linux": {
       "deb": {
-        "depends": ["pipewire-bin", "libayatana-appindicator3-1"],
+        "depends": ["pipewire-bin"],
         "section": "sound"
       }
     },
