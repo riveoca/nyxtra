@@ -457,11 +457,36 @@
 
     // Tramo k (de la estrella k-1 a la k). Los medios de la música hacen que
     // la línea vibre como una cuerda.
+    // Los puntos de cada tramo se recalculan en cada fotograma. Para no crear
+    // cientos de objetos nuevos por fotograma (que el motor web tiene que ir
+    // limpiando, con pequeños tirones cada pocos segundos), se reutiliza el
+    // mismo array para el mismo tramo de un fotograma al siguiente.
+    pooled(id, pts) {
+      if (!this.pool) this.pool = new Map();
+      let buf = this.pool.get(id);
+      if (!buf) {
+        if (this.pool.size > 400) this.pool.clear();
+        buf = [];
+        this.pool.set(id, buf);
+      }
+      for (let i = 0; i < pts.length; i++) {
+        if (!buf[i]) buf[i] = { x: 0, y: 0 };
+        buf[i].x = pts[i].x;
+        buf[i].y = pts[i].y;
+      }
+      buf.length = pts.length;
+      return buf;
+    }
+
     // `age`: segundos desde que el trazo llegó a la estrella k (para la cuerda).
     samples(live, k, style, now, age = 9, seed = 0) {
       const a = live[k - 1], b = live[k];
       if (ANGULAR.has(style)) return this.angularSamples(a, b, k, style, now, age, seed);
       if (style === 'pulso') return this.ecgSamples(a, b, now, age);
+      return this.curveSamples(live, k, style, now, a, b, seed, age);
+    }
+
+    curveSamples(live, k, style, now, a, b, seed, age) {
       let c1, c2;
       if (style === 'estelar' || style === 'electrica' || style === 'cuerda') {
         c1 = { x: a.x + (b.x - a.x) / 3, y: a.y + (b.y - a.y) / 3 };
@@ -486,14 +511,22 @@
       const vib = low ? 0 : A.mid * 3.2;
       const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
       const nx = -dy / len, ny = dx / len;
-      const out = [];
+      if (!this.pool) this.pool = new Map();
+      const id = seed * 131 + k * 7 + 3;
+      let out = this.pool.get(id);
+      if (!out) { if (this.pool.size > 400) this.pool.clear(); out = []; this.pool.set(id, out); }
+      let n = 0;
       const N = style === 'electrica' ? 14 : style === 'senal' ? Math.max(24, Math.round(len / 5)) : low ? 12 : 22;
       // Rayo: cada ~70 ms cambia de forma (los extremos quedan fijos).
       const zap = style === 'electrica' ? rngFrom(hash(this.key + ':' + k + ':' + Math.floor(now / 70))) : null;
       const pluck = Math.exp(-Math.max(0, age) * 2.4); // cuerda: golpe que se apaga
       for (let s = 0; s <= N; s++) {
         const u = s / N;
-        const p = bez(a, c1, c2, b, u);
+        // Bézier en línea (sin crear un objeto por punto).
+        const v = 1 - u, k0 = v * v * v, k1 = 3 * v * v * u, k2 = 3 * v * u * u, k3 = u * u * u;
+        const p = this._tmp || (this._tmp = { x: 0, y: 0 });
+        p.x = k0 * a.x + k1 * c1.x + k2 * c2.x + k3 * b.x;
+        p.y = k0 * a.y + k1 * c1.y + k2 * c2.y + k3 * b.y;
         let d = 0;
         if (style === 'cuerda') {
           // Modo fundamental + segundo armónico, como una cuerda real.
@@ -510,8 +543,12 @@
           p.x += nx * d;
           p.y += ny * d;
         }
-        out.push(p);
+        if (!out[n]) out[n] = { x: 0, y: 0 };
+        out[n].x = p.x;
+        out[n].y = p.y;
+        n++;
       }
+      out.length = n;
       return out;
     }
 

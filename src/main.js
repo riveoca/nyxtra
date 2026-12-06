@@ -715,14 +715,17 @@
   if (MODE === 'ambient' && !DEMO) {
     // La ventana nace oculta; se enseña cuando ya hay algo dibujado (dos
     // fotogramas después de cargar, con la portada si llega a tiempo).
+    // Ojo: una ventana oculta no anima (requestAnimationFrame no se ejecuta),
+    // así que el aviso va con un temporizador, no esperando a un fotograma;
+    // si no, la ventana se quedaba 3 s invisible hasta el plan de respaldo.
     let told = false;
     const ready = () => {
       if (told) return;
       told = true;
-      requestAnimationFrame(() => requestAnimationFrame(() => TAURI.core.invoke('ambient_ready').catch(() => {})));
+      TAURI.core.invoke('ambient_ready').catch(() => {});
     };
-    addEventListener('load', () => setTimeout(ready, 350));
-    setTimeout(ready, 1500);
+    addEventListener('load', () => setTimeout(ready, 250));
+    setTimeout(ready, 1200);
   }
 
   if (MODE === 'ambient') {
