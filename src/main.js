@@ -96,8 +96,10 @@
     track.innerHTML = '';
     for (const L of listLines) {
       const d = document.createElement('div');
-      d.className = 'lyr';
-      d.textContent = L.text && L.text.trim() ? L.text : '♪';
+      const text = L.text && L.text.trim() ? L.text : '♪';
+      d.dataset.size = text.length > 75 ? ' xlong' : text.length > 45 ? ' long' : '';
+      d.className = 'lyr' + d.dataset.size;
+      d.textContent = text;
       track.appendChild(d);
     }
     track.style.transform = 'translateY(0)';
@@ -112,13 +114,13 @@
     listIndex = i;
     const rows = $('lyrics-track').children;
     for (let k = 0; k < rows.length; k++) {
-      rows[k].className = 'lyr' + (k < i ? ' past' : k === i ? ' cur' : k === i + 1 ? ' next' : '');
+      rows[k].className = 'lyr' + rows[k].dataset.size + (k < i ? ' past' : k === i ? ' cur' : k === i + 1 ? ' next' : '');
     }
     // Deja el verso actual a un tercio de la altura de la lista.
     const box = $('lyrics-list');
     const target = rows[Math.max(0, i)];
     if (target) {
-      const y = target.offsetTop - box.clientHeight * 0.34;
+      const y = target.offsetTop - box.clientHeight * 0.28;
       $('lyrics-track').style.transform = `translateY(${-Math.max(0, y)}px)`;
     }
   }

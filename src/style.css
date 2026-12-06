@@ -72,8 +72,8 @@ body.low #bg .bgc, body.low #dust { animation: none; }
   position: fixed;
   left: 0;
   right: 0;
-  bottom: 92px;
-  height: 30vh;
+  top: 50vh;
+  bottom: 84px;
   overflow: hidden;
   pointer-events: none;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 22%, #000 72%, transparent 100%);
@@ -87,7 +87,7 @@ body.low #bg .bgc, body.low #dust { animation: none; }
 }
 .lyr {
   margin: 0 0 0.42em;
-  font-size: clamp(20px, 2.5vw, 38px);
+  font-size: clamp(19px, 2.4vw, 36px);
   font-weight: 700;
   line-height: 1.22;
   color: #fff;
@@ -96,10 +96,17 @@ body.low #bg .bgc, body.low #dust { animation: none; }
   text-shadow: 0 2px 18px rgba(0, 0, 0, 0.35);
   transition: opacity 0.45s ease, transform 0.45s ease;
 }
+/* Versos largos (LRCLIB trae bastantes de más de 60 caracteres): letra más
+   pequeña para que quepan en dos líneas como mucho. */
+.lyr.long { font-size: clamp(17px, 2vw, 30px); }
+.lyr.xlong { font-size: clamp(15px, 1.65vw, 25px); }
 .lyr.past { opacity: 0.2; }
 .lyr.next { opacity: 0.5; }
 .lyr.cur { opacity: 1; transform: scale(1.035); }
 body.list-off #lyrics-list { display: none; }
+/* Con la letra abajo, el reloj ocupa menos para dejar sitio a la constelación. */
+body:not(.list-off) #time { font-size: clamp(40px, 6vw, 92px); }
+body:not(.list-off) #clock { top: 4.5vh; }
 
 /* Destello en cada golpe de la música (lo anima la tarjeta gráfica). */
 #flash {
