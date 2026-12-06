@@ -7,6 +7,8 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [1.3.0] - 2026-12-06
+
 ### Añadido
 
 - Letra en lista en la mitad inferior de la pantalla, al estilo de Spotify: sin fondo, el verso
@@ -130,10 +132,11 @@ Primera versión.
 - Vigilante en segundo plano de unos 4 MB que arranca con la sesión.
 - Instaladores `.deb` y `.exe` generados con GitHub Actions.
 
-[Sin publicar]: https://github.com/riveoca/nyxtra/compare/v1.2.2...HEAD
+[Sin publicar]: https://github.com/riveoca/nyxtra/compare/v1.3.0...HEAD
 [1.0.0]: https://github.com/riveoca/nyxtra/releases/tag/v1.0.0
 [1.0.1]: https://github.com/riveoca/nyxtra/compare/v1.0.0...v1.0.1
 [1.1.0]: https://github.com/riveoca/nyxtra/compare/v1.0.1...v1.1.0
 [1.2.0]: https://github.com/riveoca/nyxtra/compare/v1.1.0...v1.2.0
 [1.2.1]: https://github.com/riveoca/nyxtra/compare/v1.2.0...v1.2.1
 [1.2.2]: https://github.com/riveoca/nyxtra/compare/v1.2.1...v1.2.2
+[1.3.0]: https://github.com/riveoca/nyxtra/compare/v1.2.2...v1.3.0
