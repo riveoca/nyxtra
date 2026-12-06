@@ -32,6 +32,8 @@ cualquier reproductor que publique lo que suena en el sistema.
 - **Letra como constelación:** un cometa dibuja el trazo hasta cada palabra cuando se canta. Hay cinco
   estilos de trazo (fluida, arcos, estelar, punteada e hilo) que cambian por estrofa; el estribillo
   repite siempre el suyo.
+- **Letra en lista:** abajo, al estilo de Spotify, con el verso actual resaltado y el resto
+  desvanecido.
 - **Coros:** lo que va entre paréntesis se dibuja como un eco, en cursiva y con línea discontinua.
 - **Efectos con la música:** aura con el espectro alrededor de la palabra, ecualizador, destellos en
   cada golpe, latido con los graves, líneas que vibran con los medios y cielo que centellea con los

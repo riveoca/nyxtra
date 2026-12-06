@@ -7,6 +7,16 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Añadido
+
+- Letra en lista abajo, al estilo de Spotify: sin fondo, el verso actual en blanco y los ya cantados
+  y los siguientes desvanecidos, desplazándose solos. La constelación sube para dejarle sitio. Se
+  puede desactivar en Ajustes → Letra.
+
+### Corregido
+
+- El `.deb` declaraba dos veces la librería de la bandeja del sistema.
+
 ## [1.2.2] - 2026-12-05
 
 ### Cambiado
