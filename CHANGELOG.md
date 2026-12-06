@@ -7,6 +7,8 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [1.1.0] - 2026-12-05
+
 ### Añadido
 
 - Modo instrumental: en canciones sin letra, y en las pausas largas entre versos (intros, solos,
@@ -19,7 +21,6 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
   ventana se crea oculta y se muestra cuando ya está dibujada.
 - Windows: si el sistema falla al informar de la canción durante un momento, la constelación ya no
   se reinicia (desaparecían el título y el ecualizador).
-
 - Windows: la interfaz iba muy lenta porque la portada (una imagen de cientos de KB) se reenviaba
   a la ventana 2,5 veces por segundo. Ahora se envía una sola vez por canción.
 - Windows: si la app publica la portada un poco después de empezar la canción, ahora también se
@@ -67,6 +68,7 @@ Primera versión.
 - Vigilante en segundo plano de unos 4 MB que arranca con la sesión.
 - Instaladores `.deb` y `.exe` generados con GitHub Actions.
 
-[Sin publicar]: https://github.com/riveoca/nyxtra/compare/v1.0.1...HEAD
+[Sin publicar]: https://github.com/riveoca/nyxtra/compare/v1.1.0...HEAD
 [1.0.0]: https://github.com/riveoca/nyxtra/releases/tag/v1.0.0
 [1.0.1]: https://github.com/riveoca/nyxtra/compare/v1.0.0...v1.0.1
+[1.1.0]: https://github.com/riveoca/nyxtra/compare/v1.0.1...v1.1.0
