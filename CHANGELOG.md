@@ -15,6 +15,9 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Corregido
 
+- Casi todas las canciones salían con un único estilo de trazo: las estrofas solo se separaban con
+  líneas vacías, que las letras de LRCLIB y NetEase casi nunca traen. Ahora el trazo cambia cada
+  pocos versos y al entrar en el estribillo, que siempre vuelve con el mismo estilo.
 - El `.deb` declaraba dos veces la librería de la bandeja del sistema.
 
 ## [1.2.2] - 2026-12-05
