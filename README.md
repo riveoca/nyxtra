@@ -29,10 +29,16 @@ cualquier reproductor que publique lo que suena en el sistema.
 
 - **Modo ambiente:** aparece a pantalla completa tras unos segundos sin tocar nada (solo si hay
   música, configurable). Al mover el ratón o pulsar una tecla bloquea la sesión antes de quitarse.
-- **Letra como constelación:** un cometa dibuja el trazo hasta cada palabra cuando se canta. Hay nueve
-  estilos de trazo (fluida, arcos, estelar, punteada, hilo, eléctrica, cuerda de guitarra, señal y
-  pulso de electrocardiograma)
-  que cambian por estrofa; el estribillo repite siempre el suyo.
+- **Cuatro modos de letra** que se sortean con cada canción (o se dejan fijos):
+  - **Constelación:** un cometa dibuja el trazo hasta cada palabra cuando se canta. Hay nueve
+    estilos de trazo (fluida, arcos, estelar, punteada, hilo, eléctrica, cuerda de guitarra, señal y
+    pulso de electrocardiograma) que cambian por estrofa; el estribillo repite siempre el suyo.
+  - **Vuelo:** los versos llegan desde el fondo con estela de movimiento y pasan de largo hacia la
+    cámara, sobre estrellas en velocidad de curvatura.
+  - **Palabra:** una sola palabra enorme, con efecto de tinta, golpe de cámara, separación de color
+    y salpicaduras al ritmo de la música.
+  - **Búsqueda:** la cámara encuentra cada palabra en un periódico, libro, revista, cuaderno,
+    máquina de escribir, pantalla de ordenador o collage, marcada con resaltador o impresa en color.
 - **Letra en lista:** centrada abajo, al estilo de Spotify, con el verso actual resaltado y
   el resto desvanecido.
 - **Estrellas que titilan** y **bordes de la pantalla** que se iluminan en cada golpe con los
@@ -170,4 +176,5 @@ Nyxtra no está afiliado a Spotify ni a ninguna plataforma de música. Las letra
 
 **Iker Rivera**: [riveoca.github.io](https://riveoca.github.io) · [GitHub](https://github.com/riveoca)
 
-Licencia MIT.
+Licencia MIT. Las tipografías incluidas en `src/fonts/` tienen la suya: Permanent Marker
+(Apache 2.0) e Inter Tight (SIL OFL 1.1).

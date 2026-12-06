@@ -29,9 +29,16 @@ and any player that publishes what is playing to the system.
 
 - **Ambient mode:** goes full screen after a few idle seconds (only while music plays, configurable).
   Moving the mouse or pressing a key locks the session before it goes away.
-- **Lyrics as a constellation:** a comet draws the stroke to each word as it is sung. Nine stroke
-  styles (flowing, arcs, star map, dotted, thread, electric, guitar string, signal and heartbeat) change per
-  stanza; the chorus always gets the same one.
+- **Four lyric modes**, picked at random for each song (or fixed in settings):
+  - **Constellation:** a comet draws the stroke to each word as it is sung. Nine stroke styles
+    (flowing, arcs, star map, dotted, thread, electric, guitar string, signal and heartbeat) change
+    per stanza; the chorus always gets the same one.
+  - **Flight:** lines fly in from the distance with motion blur and rush past the camera, over a
+    warp-speed starfield.
+  - **Word:** one huge word at a time, with an ink texture, camera punch, color split and ink
+    splashes to the beat.
+  - **Search:** the camera finds each word on a newspaper, book, magazine, notebook, typewritten
+    page, computer screen or collage, marked with a highlighter or printed in color.
 - **Lyrics list:** centered at the bottom, Spotify style, with the current line highlighted and the
   rest faded out.
 - **Twinkling stars** and **screen edges** that light up on every beat with the background colors.
@@ -167,4 +174,5 @@ database) and, as a fallback, from the unofficial NetEase Cloud Music API.
 
 **Iker Rivera**: [riveoca.github.io](https://riveoca.github.io) · [GitHub](https://github.com/riveoca)
 
-MIT License.
+MIT License. The fonts bundled in `src/fonts/` keep their own licenses: Permanent Marker
+(Apache 2.0) and Inter Tight (SIL OFL 1.1).

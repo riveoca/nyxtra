@@ -7,6 +7,26 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Añadido
+
+- Cuatro modos para mostrar la letra, que se sortean con cada canción (o se dejan fijos en Ajustes):
+  - **Constelación**, el de siempre.
+  - **Vuelo:** los versos llegan desde el fondo con estela de movimiento, crecen de 1 a 10 y siguen
+    de largo hacia la cámara al cambiar de verso, sobre un campo de estrellas en velocidad de
+    curvatura que acelera con la música.
+  - **Palabra:** una sola palabra enorme cada vez, en mayúsculas y con efecto de tinta. Golpe de
+    cámara y separación de color en cada golpe, tinta que se gasta más cuanto más fuerte suena,
+    salpicaduras al llegar, giro leve, palabras clave en el color del fondo y el verso entero como
+    eco tenue detrás.
+  - **Búsqueda:** cada verso tiene su página (periódico, libro, revista, cuaderno escrito a mano,
+    máquina de escribir, pantalla de ordenador o collage) hecha con palabras de la canción. La
+    cámara va encontrando cada palabra cuando se canta: ya está impresa en negrilla, marcada con
+    resaltador o en color, con desenfoque radial alrededor. El texto se dibuja nítido de cerca.
+- Tipografías incluidas en la app para los modos Vuelo y Palabra: Permanent Marker e Inter Tight
+  (se elige una o se sortea por canción).
+- En Ajustes: modo, trazo de la constelación, tipografía y tipo de página. Todo aleatorio por
+  defecto, con la opción de dejar cada cosa fija.
+
 ## [1.4.0] - 2026-12-06
 
 ### Añadido
