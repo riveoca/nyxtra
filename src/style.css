@@ -108,13 +108,41 @@ body.list-off #lyrics-list { display: none; }
 body:not(.list-off) #time { font-size: clamp(40px, 6vw, 92px); }
 body:not(.list-off) #clock { top: 4.5vh; }
 
+/* Brillo de los bordes en cada golpe: luz difusa en cada esquina y lado con
+   el color que tiene el fondo en esa zona (lo calcula main.js). */
+#edge-glow {
+  --tl: 200, 185, 255; --t: 200, 185, 255; --tr: 200, 185, 255; --l: 200, 185, 255;
+  --r: 200, 185, 255; --bl: 200, 185, 255; --b: 200, 185, 255; --br: 200, 185, 255;
+  --edge-max: 0.8;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  mix-blend-mode: screen;
+  background:
+    radial-gradient(ellipse 42% 52% at 0% 0%, rgba(var(--tl), 0.55), transparent 70%),
+    radial-gradient(ellipse 42% 52% at 100% 0%, rgba(var(--tr), 0.55), transparent 70%),
+    radial-gradient(ellipse 42% 52% at 0% 100%, rgba(var(--bl), 0.55), transparent 70%),
+    radial-gradient(ellipse 42% 52% at 100% 100%, rgba(var(--br), 0.55), transparent 70%),
+    radial-gradient(ellipse 38% 26% at 50% 0%, rgba(var(--t), 0.38), transparent 70%),
+    radial-gradient(ellipse 38% 26% at 50% 100%, rgba(var(--b), 0.38), transparent 70%),
+    radial-gradient(ellipse 20% 42% at 0% 50%, rgba(var(--l), 0.38), transparent 70%),
+    radial-gradient(ellipse 20% 42% at 100% 50%, rgba(var(--r), 0.38), transparent 70%);
+}
+#edge-glow.on { animation: edge 0.95s ease-out; }
+@keyframes edge {
+  0% { opacity: 0; }
+  14% { opacity: var(--edge-max); }
+  100% { opacity: 0; }
+}
+
 /* Destello en cada golpe de la música (lo anima la tarjeta gráfica). */
 #flash {
   position: fixed;
   inset: 0;
   pointer-events: none;
   opacity: 0;
-  background: radial-gradient(ellipse at 50% 57%, rgba(255, 255, 255, 0.10), transparent 65%);
+  background: radial-gradient(ellipse at 50% 40%, rgba(255, 255, 255, 0.05), transparent 60%);
 }
 #flash.on { animation: flash 0.45s ease-out; }
 @keyframes flash { from { opacity: 1; } to { opacity: 0; } }

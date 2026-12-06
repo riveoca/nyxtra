@@ -36,6 +36,7 @@
     </footer>
     <div id="empty" hidden>Pon música en Spotify (o cualquier reproductor) y aparecerá aquí.</div>
     <div id="lyrics-list" aria-hidden="true"><div id="lyrics-track"></div></div>
+    <div id="edge-glow"></div>
     <div id="flash"></div>
     <div id="tools" class="only-window">
       <div id="sync-adj" title="Ajustar la letra solo para esta canción" hidden>
@@ -335,6 +336,7 @@
     cg.imageSmoothingQuality = 'high';
     cg.drawImage(img, sx, sy, sw, sh, 0, 0, cur.width, cur.height);
     sky.setAccent(accentFrom(cg, cur.width, cur.height));
+    setEdgeColors(cg, cur.width, cur.height);
 
     // ...y ampliar de dos en dos hasta ~512 px, que suaviza los bordes.
     while (cur.width < 512) {
@@ -363,6 +365,40 @@
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => bgImg && showBackground(bgImg), 300);
   });
+
+  // Colores del fondo en cada borde y esquina (rejilla 3×3 de la portada
+  // reducida), avivados y aclarados para que el brillo de los bordes se
+  // note. Si la imagen no deja leer sus píxeles, se usa el color de acento.
+  function setEdgeColors(g, w, h) {
+    const el = $('edge-glow');
+    const zones = { tl: [0, 0], t: [1, 0], tr: [2, 0], l: [0, 1], r: [2, 1], bl: [0, 2], b: [1, 2], br: [2, 2] };
+    let data = null;
+    try { data = g.getImageData(0, 0, w, h).data; } catch { /* sin CORS */ }
+    for (const [name, [cx, cy]] of Object.entries(zones)) {
+      let rgb = (sky.accent || '200,185,255').split(',').map(Number);
+      if (data) {
+        let r = 0, gr = 0, b = 0, n = 0;
+        const x0 = Math.floor((cx * w) / 3), x1 = Math.floor(((cx + 1) * w) / 3);
+        const y0 = Math.floor((cy * h) / 3), y1 = Math.floor(((cy + 1) * h) / 3);
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+          const i = (y * w + x) * 4; r += data[i]; gr += data[i + 1]; b += data[i + 2]; n++;
+        }
+        if (n) rgb = [r / n, gr / n, b / n];
+      }
+      el.style.setProperty('--' + name, vivid(rgb).join(','));
+    }
+  }
+  // Más saturado y más claro: los colores de una portada desenfocada suelen
+  // ser apagados y, tal cual, apenas se verían como luz.
+  function vivid([r, g, b]) {
+    const mx = Math.max(r, g, b, 1), mn = Math.min(r, g, b);
+    const sat = (v) => mn + (v - mn) * 1.6;
+    let out = [sat(r), sat(g), sat(b)].map((v) => Math.max(0, v));
+    const boost = 220 / Math.max(...out, 1);
+    out = out.map((v) => Math.round(Math.min(255, v * Math.max(1, boost))));
+    void mx;
+    return out;
+  }
 
   // Color más vivo de la portada, aclarado para que brille sobre el fondo.
   function accentFrom(g, w, h) {
@@ -505,6 +541,13 @@
   // En cada golpe: destello suave de pantalla y el reloj da un pequeño salto.
   // Con CSS (lo hace la tarjeta gráfica), no en el canvas.
   function beatFlash() {
+    // Bordes de la pantalla iluminados con los colores del fondo, más fuerte
+    // cuanto más fuerte es el golpe.
+    const e = $('edge-glow');
+    e.style.setProperty('--edge-max', (0.55 + 0.45 * Math.min(1, sky.audio.bass)).toFixed(2));
+    e.classList.remove('on');
+    void e.offsetWidth;
+    e.classList.add('on');
     const f = $('flash');
     f.classList.remove('on');
     void f.offsetWidth;
