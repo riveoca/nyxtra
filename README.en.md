@@ -108,7 +108,7 @@ In the **Nyxtra** window (hover to show the buttons):
 Requirements: stable Rust and Node.js 22. On Linux, also:
 
 ```bash
-sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev
+sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev libayatana-appindicator3-dev
 ```
 
 ```bash
