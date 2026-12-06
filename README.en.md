@@ -78,6 +78,11 @@ Tested on Ubuntu with GNOME on Wayland. The music effects need PipeWire (`pipewi
 automatically).
 
 **Windows 10 or 11:** run `Nyxtra_1.0.0_x64-setup.exe`. It does not need administrator rights.
+The installer is not signed yet, so Windows may show *"Windows protected your PC"*: click
+**More info → Run anyway**.
+
+If something goes wrong, the log is at `~/.local/share/io.github.riveoca.nyxtra/nyxtra.log` (Linux)
+or `%APPDATA%\io.github.riveoca.nyxtra\nyxtra.log` (Windows).
 
 Then open **Nyxtra** from the app menu once: that enables autostart.
 

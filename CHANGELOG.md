@@ -7,6 +7,19 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Corregido
+
+- Windows: la vista previa del modo ambiente (botón de la luna) congelaba la aplicación y dejaba
+  una ventana a pantalla completa imposible de cerrar.
+- El modo ambiente se cierra con cualquier actividad del ratón o el teclado aunque la ventana no
+  responda, y la vista previa se cierra sola como máximo a los 2 minutos.
+- Alt+F4 en el modo ambiente pasa por el cierre normal (bloquea la sesión si se abrió por
+  inactividad).
+
+### Añadido
+
+- Registro de errores en `nyxtra.log` para poder diagnosticar fallos, sobre todo en Windows.
+
 ## [1.0.0] - 2026-12-05
 
 Primera versión.

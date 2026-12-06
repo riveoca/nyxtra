@@ -79,6 +79,11 @@ Probado en Ubuntu con GNOME en Wayland. Para los efectos con la música necesita
 (`pipewire-bin`, se instala solo).
 
 **Windows 10 u 11:** ejecuta `Nyxtra_1.0.0_x64-setup.exe`. No pide permisos de administrador.
+Como el instalador aún no está firmado, Windows puede mostrar *"Windows protegió su PC"*: pulsa
+**Más información → Ejecutar de todas formas**.
+
+Si algo falla, el registro está en `~/.local/share/io.github.riveoca.nyxtra/nyxtra.log` (Linux) o
+`%APPDATA%\io.github.riveoca.nyxtra\nyxtra.log` (Windows).
 
 Después abre **Nyxtra** desde el menú de aplicaciones una vez: queda activado el inicio automático.
 
