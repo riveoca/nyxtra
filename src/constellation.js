@@ -160,7 +160,7 @@
     }
 
     setMode(m) {
-      m = m === 'vuelo' ? 'vuelo' : 'constelacion';
+      m = m === 'vuelo' || m === 'palabra' ? m : 'constelacion';
       if (m === this.mode) return;
       this.mode = m;
       this.cache.clear();
@@ -833,7 +833,8 @@
     // ---------- Dibujo de un verso ----------
     drawLayout(L, t, alpha, now, exit = 0) {
       if (alpha <= 0.01) return;
-      if (this.mode === 'vuelo') return this.drawFlight(L, t, alpha, now, exit);
+      if (this.mode === 'vuelo' || (this.mode === 'palabra' && L.still)) return this.drawFlight(L, t, alpha, now, exit);
+      if (this.mode === 'palabra') return this.drawSingle(L, t, alpha, now, exit);
       const { ctx } = this;
       const A = this.audio;
       const live = L.pts.map((p) => this.livePoint(p, now));
@@ -1149,6 +1150,105 @@
       ctx.restore();
     }
 
+    // ---------- Modo palabra ----------
+    // Como el vuelo, pero de una en una: solo la palabra que se canta, enorme
+    // y en el trazo más grueso. Llega desde el fondo (de 1 a 10) y, cuando
+    // sale la siguiente, sigue de largo hacia la cámara.
+    singleWord(L, k) {
+      if (!L.single) L.single = [];
+      if (L.single[k]) return L.single[k];
+      const { w: W, h: H, ctx } = this;
+      const it = L.items[k];
+      let size = Math.min(W * 0.17, H * 0.3);
+      if (it.bg) size *= 0.75;
+      ctx.font = this.singleFont(size, it.bg);
+      const wd = ctx.measureText(it.word).width;
+      if (wd > W * 0.86) size *= (W * 0.86) / wd;
+      const rng = rngFrom((L.seed ^ 0x9e37) + k * 7919);
+      const ang = rng() * TAU;
+      const cy = H * this.cyFrac;
+      L.single[k] = {
+        size,
+        x: W / 2, y: cy,
+        ox: W / 2 + Math.cos(ang) * W * 0.22,
+        oy: cy + Math.sin(ang) * H * 0.18,
+      };
+      return L.single[k];
+    }
+
+    singleFont(size, bg) {
+      return `${bg ? 'italic ' : ''}900 ${size}px ${FONT}`;
+    }
+
+    drawSingle(L, t, alpha, now, exit) {
+      const { ctx } = this;
+      const A = this.audio;
+      const FLY = 0.7, LEAD = 0.5, OUT = 0.55;
+      const ghosts = this.quality === 'low' ? 3 : 7;
+      const n = L.items.length;
+      const begin = (k) => (L.still ? -1e9 : L.items[k].t - LEAD);
+
+      const place = (P, u, e) => {
+        const p = easeOut(clamp(u));
+        let x = P.ox + (P.x - P.ox) * p;
+        let y = P.oy + (P.y - P.oy) * p;
+        let s = 0.1 + 0.9 * Math.pow(p, 1.4); // de 1 a 10
+        if (e > 0) { // de largo hacia la cámara
+          const g = 1 + e * e * 2;
+          x = P.x + (x - P.x) * g + (P.x - P.ox) * e * 0.4;
+          y = P.y + (y - P.y) * g + (P.y - P.oy) * e * 0.4;
+          s *= 1 + e * e * 4;
+        }
+        return { x, y, s };
+      };
+
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const word = (it, x, y, s, a) => {
+        if (a <= 0.01 || s <= 0.02) return;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(s, s);
+        ctx.globalAlpha = Math.min(1, a);
+        ctx.fillStyle = it.bg ? `rgb(${this.accent})` : '#fff';
+        ctx.fillText(it.word, 0, 0);
+        ctx.restore();
+      };
+
+      // Palabras en pantalla: la que llega y, si acaba de llegar otra, la
+      // anterior saliendo. Con el verso ya terminado (exit) solo sale la última.
+      for (let k = 0; k < n; k++) {
+        const it = L.items[k];
+        const u = (t - begin(k)) / FLY;
+        if (u <= 0) break;
+        let e = exit;
+        if (k + 1 < n && !L.still) e = Math.max(e, clamp((t - begin(k + 1)) / OUT));
+        if (e >= 1) continue;
+        const P = this.singleWord(L, k);
+        ctx.font = this.singleFont(P.size, it.bg);
+        const a = alpha * clamp(u * 2.5) * (it.bg ? 0.7 : 1) * Math.pow(1 - e, 3);
+        const here = place(P, L.still ? 1 : u, e);
+        if (u >= 1 && e === 0) {
+          here.s *= 1 + 0.07 * A.bass;
+          here.y += Math.sin(now * 0.0012) * 3;
+        }
+        const moving = (u < 1.15 && !L.still) || e > 0;
+        if (moving && a > 0.02) {
+          for (let j = ghosts; j >= 1; j--) {
+            const back = j * 0.06;
+            const g = e > 0 ? place(P, u, Math.max(0, e - back)) : place(P, u - back, 0);
+            if (Math.hypot(g.x - here.x, g.y - here.y) + Math.abs(g.s - here.s) * P.size < 0.6) continue;
+            word(it, g.x, g.y, g.s, a * 0.38 * (1 - j / (ghosts + 1)));
+          }
+        }
+        if (e === 0 && this.quality !== 'low') this.glow(here.x, here.y, P.size * 1.2 * here.s, 0.3 * a);
+        word(it, here.x, here.y, here.s, a);
+        if (e === 0) this.starPos = { x: here.x, y: here.y };
+      }
+      ctx.restore();
+    }
+
     // Campo de estrellas en velocidad de curvatura: rayas que salen del punto
     // de fuga. Va más rápido con el volumen, da un tirón con cada golpe y
     // acelera en las partes sin letra.
@@ -1185,7 +1285,7 @@
 
     // ---------- Música ----------
     onBeat(now) {
-      if (this.mode === 'vuelo') this.warpKick = Math.min(1.5, this.warpKick + this.audio.bass);
+      if (this.mode !== 'constelacion') this.warpKick = Math.min(1.5, this.warpKick + this.audio.bass);
       if (this.instActive) this.instAdd(now, this.audio.bass);
       const p = this.starPos || { x: this.w / 2, y: this.h * this.cyFrac };
       const rng = rngFrom(Math.floor(now));
@@ -1412,7 +1512,7 @@
       this.drawTwinkles(now);
       this.drawEmbers(now);
       this.drawBursts(now);
-      if (!this.key) { if (this.mode === 'vuelo') this.drawWarp(now, 0); return; }
+      if (!this.key) { if (this.mode !== 'constelacion') this.drawWarp(now, 0); return; }
       this.drawEq();
 
       // ¿Toca que la constelación la escriba la música? Cuando la canción no
@@ -1441,13 +1541,13 @@
       this.lastDraw = now;
       this.instAlpha = clamp(this.instAlpha + (want ? dt / 0.8 : -dt / 0.5));
       if (!want && this.instAlpha === 0) this.inst = null; // la próxima pausa empieza de cero
-      if (this.mode === 'vuelo') this.drawWarp(now, this.instAlpha);
+      if (this.mode !== 'constelacion') this.drawWarp(now, this.instAlpha);
       else this.drawInstrumental(now, this.instAlpha);
       const textAlpha = 1 - this.instAlpha;
 
       if (!this.lines.length) {
         this.drawLayout(this.build(-1), t, 0.9 * textAlpha, now);
-        if (this.status === 'none' && sinceTrack < 8000) this.drawNote(this.mode === 'vuelo' ? 'sin letra · el viaje lo marca la música' : 'sin letra · la constelación la escribe la música');
+        if (this.status === 'none' && sinceTrack < 8000) this.drawNote(this.mode !== 'constelacion' ? 'sin letra · el viaje lo marca la música' : 'sin letra · la constelación la escribe la música');
         return;
       }
 
@@ -1459,7 +1559,7 @@
 
       if (this.note) this.drawNote(this.note);
       const cur = this.build(i);
-      let a = (this.mode === 'vuelo' ? 1 : clamp((t - cur.start + 0.15) / 0.3)) * textAlpha;
+      let a = (this.mode !== 'constelacion' ? 1 : clamp((t - cur.start + 0.15) / 0.3)) * textAlpha;
       const restAfter = cur.start + cur.sung + 4;
       if (t > restAfter) a *= Math.max(0.35, 1 - (t - restAfter) / 2);
       const out = clamp((t - cur.start) / 0.8);

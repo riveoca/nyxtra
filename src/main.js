@@ -70,6 +70,7 @@
         <select name="mode">
           <option value="constelacion">Constelación</option>
           <option value="vuelo">Vuelo (las palabras vienen del fondo)</option>
+          <option value="palabra">Palabra (una sola, enorme)</option>
         </select>
       </label>
       <label class="row"><input type="checkbox" name="lyricsList"> Letra en lista abajo (estilo Spotify)</label>
