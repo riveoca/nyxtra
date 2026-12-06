@@ -127,7 +127,15 @@
   }
   // Cada vez que la constelación recibe letra (o cambia de canción), la lista también.
   const _setLyrics = sky.setLyrics.bind(sky);
-  sky.setLyrics = (lines, note) => { _setLyrics(lines, note); renderList(sky.lines); };
+  sky.setLyrics = (lines, note) => {
+    _setLyrics(lines, note);
+    // Solo en la demo: ?estilo=electrica (u otro) fuerza un estilo de trazo para verlo.
+    if (DEMO && params.get('estilo')) {
+      for (const L of sky.lines) { L.style = params.get('estilo'); L.shape = params.get('forma') || 'onda'; }
+      sky.cache.clear();
+    }
+    renderList(sky.lines);
+  };
   const _setTrack = sky.setTrack.bind(sky);
   sky.setTrack = (key, title) => { const changed = key !== sky.key; _setTrack(key, title); if (changed) renderList([]); };
   applyListSetting();
