@@ -505,6 +505,38 @@
       ctx.restore();
     }
 
+    // Estrellas ya cantadas: cada una titila a su ritmo (según su fase), con
+    // un destello en cruz pequeño cuando llega a su punto más alto. Laten
+    // un poco con los graves, pero siempre muy por debajo de la principal.
+    smallStar(x, y, ph, alpha, scale, now, accent) {
+      const { ctx } = this;
+      const A = this.audio;
+      const tw = 0.5 + 0.5 * Math.sin(now * (0.0021 + (ph % 1) * 0.0018) + ph * 3.1);
+      const glowR = (6 + 5 * tw + 6 * A.bass) * scale;
+      this.glow(x, y, glowR, alpha * (0.35 + 0.35 * tw + 0.3 * A.bass), !accent && tw > 0.7);
+      ctx.globalAlpha = alpha * (0.7 + 0.3 * tw);
+      ctx.fillStyle = accent ? `rgb(${this.accent})` : '#fff';
+      ctx.beginPath();
+      ctx.arc(x, y, (1.4 + 0.7 * tw) * scale, 0, TAU);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      // Destello en cruz en el pico del titileo (no en calidad baja).
+      const peak = (tw - 0.78) / 0.22;
+      if (peak > 0 && this.quality !== 'low') {
+        const r = (5 + 4 * peak + 4 * A.bass) * scale;
+        ctx.save();
+        ctx.globalAlpha = alpha * peak * 0.8;
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x - r, y); ctx.lineTo(x + r, y);
+        ctx.moveTo(x, y - r); ctx.lineTo(x, y + r);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     // Aura de la estrella actual: 32 rayos que siguen el espectro de la música.
     aura(x, y, r, alpha) {
       const { ctx } = this;
@@ -668,12 +700,7 @@
         const a = alpha * Math.min(1, ap * 1.8);
 
         if (!isCur) {
-          this.glow(p.x, p.y, 7 + 7 * A.bass, a * (0.5 + 0.4 * A.bass));
-          ctx.globalAlpha = a * 0.95;
-          ctx.fillStyle = it.bg ? `rgb(${this.accent})` : '#fff';
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, it.bg ? 1.4 : 1.8, 0, TAU);
-          ctx.fill();
+          this.smallStar(p.x, p.y, L.pts[k].ph, a, it.bg ? 0.8 : 1, now, it.bg);
         }
 
         const size = (it.bg ? L.size * 0.82 : L.size) * (isCur ? 1.2 : 1);
@@ -830,13 +857,7 @@
         const st = I.stars[k];
         const born = clamp((now - st.t) / 350);
         if (k === lastK && !I.fadeAt) return;
-        this.glow(p.x, p.y, (7 + 7 * A.bass) * st.s, a * born * (0.5 + 0.4 * A.bass));
-        ctx.globalAlpha = a * born * 0.95;
-        ctx.fillStyle = '#fff';
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 1.6 * st.s, 0, TAU);
-        ctx.fill();
-        ctx.globalAlpha = 1;
+        this.smallStar(p.x, p.y, st.ph, a * born, st.s, now, false);
       });
       if (!I.fadeAt) {
         const p = live[lastK], st = I.stars[lastK];
