@@ -1658,156 +1658,121 @@
       return pg;
     }
 
+    // La página es una lista de elementos (textos, reglas, marcas de
+    // resaltador, recortes). Se pinta una vez en una imagen para verla de
+    // lejos y para las zonas desenfocadas; de cerca, la zona enfocada se
+    // dibuja letra a letra en cada fotograma, así se ve nítida a cualquier
+    // zoom (sin ampliar una imagen).
     buildPage(L) {
       const W = this.w, H = this.h;
       const PW = Math.round(W * 1.3), PH = Math.round(H * 1.3);
       const style = this.paper;
       const SERIF = 'Georgia, "Noto Serif", "DejaVu Serif", "Times New Roman", serif';
       const MONO = '"Courier New", "Liberation Mono", "DejaVu Sans Mono", monospace';
+      const SANS = `"Inter Tight", ${FONT}`;
       const fs = clamp(W * 0.0155, 13, 30);
-      const c = document.createElement('canvas');
-      // Resolución de la página: la del monitor (hasta 2x), para que las
-      // palabras de alrededor se lean bien aunque la cámara esté cerca.
-      const q = Math.min(this.dpr || 1, 2);
-      c.width = Math.ceil(PW * q);
-      c.height = Math.ceil(PH * q);
-      const g = c.getContext('2d');
-      g.scale(q, q);
+      const mctx = this.ctx;
+      const measure = (text, font) => { mctx.font = font; return mctx.measureText(text).width; };
       const rng = rngFrom(L.seed ^ 0xbeef);
       const targets = L.items.map((it) => it.word);
       const n = targets.length;
       const m = PW * 0.05;
+      const items = [];
+      const box = (x0, y0, x1, y1) => ({ x0, y0, x1, y1 });
 
-      const speckle = (count, rgba) => {
-        g.fillStyle = rgba;
-        for (let i = 0; i < count; i++) g.fillRect(rng() * PW, rng() * PH, 1 + rng() * 1.5, 1 + rng() * 1.5);
+      const text = (str, x, y, font, size, fill, o = {}) => {
+        const w = measure(str, font);
+        const left = o.align === 'center' ? x - w / 2 : x;
+        items.push({
+          t: 'text', text: str, x, y, font, size, fill, w, align: o.align || 'left',
+          alpha: o.alpha, rot: o.rot, thick: o.thick,
+          box: box(left - size, y - size * 1.2, left + w + size, y + size * 0.6),
+        });
+        return w;
       };
-      const centerText = (text, font, color, y, maxW) => {
-        g.font = font;
-        g.fillStyle = color;
-        g.textAlign = 'center';
-        g.textBaseline = 'alphabetic';
-        const w = g.measureText(text).width;
-        if (maxW && w > maxW) {
-          g.save();
-          g.translate(PW / 2, y);
-          g.scale(maxW / w, maxW / w);
-          g.fillText(text, 0, 0);
-          g.restore();
-        } else g.fillText(text, PW / 2, y);
+      // Texto centrado que se encoge si no cabe.
+      const centerFit = (str, fontOf, size, fill, y, maxW) => {
+        let s = size;
+        const w = measure(str, fontOf(s));
+        if (maxW && w > maxW) s *= maxW / w;
+        text(str, PW / 2, y, fontOf(s), s, fill, { align: 'center' });
       };
+      const rect = (x, y, w, h, fill) => items.push({ t: 'rect', x, y, w, h, fill, box: box(x, y, x + w, y + h) });
       const columns = (top, cols, gap, rule) => {
         const cw = (PW - 2 * m - gap * (cols - 1)) / cols;
-        if (rule) {
-          g.fillStyle = rule;
-          for (let k = 1; k < cols; k++) g.fillRect(m + k * (cw + gap) - gap / 2, top, 1, PH - top - m);
-        }
+        if (rule) for (let k = 1; k < cols; k++) rect(m + k * (cw + gap) - gap / 2, top, 1, PH - top - m, rule);
         return Array.from({ length: cols }, (_, k) => ({ x: m + k * (cw + gap), y: top, w: cw, h: PH - top - m }));
       };
       const title = this.title || 'Sin título';
 
-      // Cada tipo de página: papel, cabecera, zonas de texto y estilo de la
-      // letra. "font" es la del texto y "bold" la de la palabra resaltada.
+      // ---- Papel, cabecera y estilo de letra de cada tipo de página ----
+      // tokenStyle(r) → { font, bold, size, ink, ... }: "bold" es la letra de
+      // la palabra buscada (impresa en negrilla).
+      const paper = { fill: '#e6dfcf', grain: 'rgba(60,50,30,0.06)', grainN: 2500 };
       let regions, tokenStyle, lh, rowMode = false;
       if (style === 'periodico') {
-        g.fillStyle = '#e6dfcf';
-        g.fillRect(0, 0, PW, PH);
-        speckle(2500, 'rgba(60,50,30,0.06)');
-        centerText('EL ECO NOCTURNO', `bold ${fs * 3.4}px ${SERIF}`, '#26221d', m + fs * 3);
-        g.fillRect(m, m + fs * 3.9, PW - 2 * m, 2);
-        centerText('Edición de medianoche · Música · Letras · Ciudad', `italic ${fs * 0.95}px ${SERIF}`, '#26221d', m + fs * 5.1);
-        g.fillRect(m, m + fs * 5.7, PW - 2 * m, 1);
+        centerFit('EL ECO NOCTURNO', (s) => `bold ${s}px ${SERIF}`, fs * 3.4, '#26221d', m + fs * 3);
+        rect(m, m + fs * 3.9, PW - 2 * m, 2, '#26221d');
+        centerFit('Edición de medianoche · Música · Letras · Ciudad', (s) => `italic ${s}px ${SERIF}`, fs * 0.95, '#26221d', m + fs * 5.1);
+        rect(m, m + fs * 5.7, PW - 2 * m, 1, '#26221d');
         const hs = fs * 2.6;
-        centerText(title.toLocaleUpperCase('es'), `bold ${hs}px ${SERIF}`, '#26221d', m + fs * 6.6 + hs, PW - 2 * m);
+        centerFit(title.toLocaleUpperCase('es'), (s) => `bold ${s}px ${SERIF}`, hs, '#26221d', m + fs * 6.6 + hs, PW - 2 * m);
         regions = columns(m + fs * 7.8 + hs, 4, fs * 1.4, 'rgba(38,34,29,0.35)');
         tokenStyle = () => ({ font: `${fs}px ${SERIF}`, bold: `bold ${fs}px ${SERIF}`, size: fs, ink: '#2a2622' });
         lh = fs * 1.35;
       } else if (style === 'libro') {
-        g.fillStyle = '#ede2c9';
-        g.fillRect(0, 0, PW, PH);
-        const vg = g.createRadialGradient(PW / 2, PH / 2, PH * 0.3, PW / 2, PH / 2, PW * 0.75);
-        vg.addColorStop(0, 'rgba(90,60,20,0)');
-        vg.addColorStop(1, 'rgba(90,60,20,0.25)');
-        g.fillStyle = vg;
-        g.fillRect(0, 0, PW, PH);
-        speckle(1800, 'rgba(80,60,30,0.07)');
+        Object.assign(paper, { fill: '#ede2c9', grain: 'rgba(80,60,30,0.07)', grainN: 1800, vignette: 'rgba(90,60,20,0.25)' });
         const bs = fs * 1.3;
         const mx = PW * 0.14, my = PH * 0.09;
-        centerText(title, `italic ${bs * 0.8}px ${SERIF}`, '#4a3f30', my * 0.7);
-        centerText(String(17 + Math.floor(rng() * 280)), `${bs * 0.8}px ${SERIF}`, '#4a3f30', PH - my * 0.45);
+        centerFit(title, (s) => `italic ${s}px ${SERIF}`, bs * 0.8, '#4a3f30', my * 0.7);
+        centerFit(String(17 + Math.floor(rng() * 280)), (s) => `${s}px ${SERIF}`, bs * 0.8, '#4a3f30', PH - my * 0.45);
         regions = [{ x: mx, y: my, w: PW - 2 * mx, h: PH - 2 * my }];
         tokenStyle = () => ({ font: `${bs}px ${SERIF}`, bold: `bold ${bs}px ${SERIF}`, size: bs, ink: '#2e271d' });
         lh = bs * 1.55;
       } else if (style === 'revista') {
-        g.fillStyle = '#f5f2ee';
-        g.fillRect(0, 0, PW, PH);
-        speckle(800, 'rgba(0,0,0,0.04)');
+        Object.assign(paper, { fill: '#f5f2ee', grain: 'rgba(0,0,0,0.04)', grainN: 800 });
         const band = fs * 9;
-        g.fillStyle = '#e0115f';
-        g.fillRect(0, 0, PW, band);
-        centerText(title.toLocaleUpperCase('es'), `900 ${fs * 4.2}px "Inter Tight", ${FONT}`, '#ffffff', band * 0.62, PW - 2 * m);
-        centerText('ENTREVISTA · LA CANCIÓN DEL MES', `700 ${fs * 0.95}px "Inter Tight", ${FONT}`, 'rgba(255,255,255,0.85)', band * 0.86);
-        // Cita destacada en medio.
+        rect(0, 0, PW, band, '#e0115f');
+        centerFit(title.toLocaleUpperCase('es'), (s) => `900 ${s}px ${SANS}`, fs * 4.2, '#ffffff', band * 0.62, PW - 2 * m);
+        centerFit('ENTREVISTA · LA CANCIÓN DEL MES', (s) => `700 ${s}px ${SANS}`, fs * 0.95, 'rgba(255,255,255,0.85)', band * 0.86);
         const qy = band + fs * 4;
-        centerText('«' + (L.items.map((it) => it.word).join(' ')).slice(0, 60) + '»', `italic ${fs * 1.7}px ${SERIF}`, '#e0115f', qy, PW - 4 * m);
+        centerFit('«' + L.items.map((it) => it.word).join(' ').slice(0, 60) + '»', (s) => `italic ${s}px ${SERIF}`, fs * 1.7, '#e0115f', qy, PW - 4 * m);
         regions = columns(qy + fs * 2, 3, fs * 1.6, null);
-        tokenStyle = () => ({ font: `400 ${fs * 1.05}px ${FONT}`, bold: `900 ${fs * 1.05}px "Inter Tight", ${FONT}`, size: fs * 1.05, ink: '#1f1d22' });
+        const s = fs * 1.05;
+        tokenStyle = () => ({ font: `400 ${s}px ${FONT}`, bold: `900 ${s}px ${SANS}`, size: s, ink: '#1f1d22' });
         lh = fs * 1.5;
       } else if (style === 'cuaderno') {
-        // Hoja de cuaderno escrita a mano con rotulador azul.
-        g.fillStyle = '#f7f3e6';
-        g.fillRect(0, 0, PW, PH);
+        Object.assign(paper, { fill: '#f7f3e6', grain: 'rgba(60,60,90,0.05)', grainN: 900 });
         lh = fs * 2.3;
-        g.fillStyle = 'rgba(70,120,200,0.35)';
-        for (let y = m + lh * 1.6; y < PH; y += lh) g.fillRect(0, y + lh * 0.18, PW, 1.5);
-        g.fillStyle = 'rgba(220,60,70,0.55)';
-        g.fillRect(PW * 0.1, 0, 2, PH);
-        speckle(900, 'rgba(60,60,90,0.05)');
+        for (let y = m + lh * 1.6; y < PH; y += lh) rect(0, y + lh * 0.18, PW, 1.5, 'rgba(70,120,200,0.35)');
+        rect(PW * 0.1, 0, 2, PH, 'rgba(220,60,70,0.55)');
         const hs = fs * 1.5;
         regions = [{ x: PW * 0.12, y: m, w: PW * 0.82, h: PH - 2 * m }];
         tokenStyle = (r) => ({
-          font: `400 ${hs}px "Permanent Marker", ${FONT}`, bold: `400 ${hs}px "Permanent Marker", ${FONT}`,
+          font: `400 ${hs}px "Permanent Marker", ${FONT}`, bold: `400 ${hs}px "Permanent Marker", ${FONT}`, thick: true,
           size: hs, ink: r() < 0.08 ? '#b4232f' : '#1f3c99', dy: (r() - 0.5) * 3, rot: (r() - 0.5) * 0.05,
         });
       } else if (style === 'maquina') {
-        // Folio escrito a máquina: tinta desigual y letras algo movidas.
-        g.fillStyle = '#efe9dc';
-        g.fillRect(0, 0, PW, PH);
-        speckle(2200, 'rgba(70,60,40,0.06)');
+        Object.assign(paper, { fill: '#efe9dc', grain: 'rgba(70,60,40,0.06)', grainN: 2200 });
         const ts = fs * 1.15;
-        centerText('— ' + (3 + Math.floor(rng() * 40)) + ' —', `bold ${ts}px ${MONO}`, '#2b2a28', m * 1.2);
+        centerFit('— ' + (3 + Math.floor(rng() * 40)) + ' —', (s) => `bold ${s}px ${MONO}`, ts, '#2b2a28', m * 1.2);
         regions = [{ x: PW * 0.12, y: m * 1.6, w: PW * 0.76, h: PH - m * 2.8 }];
         tokenStyle = (r) => ({
-          font: `bold ${ts}px ${MONO}`, bold: `bold ${ts}px ${MONO}`, size: ts,
+          font: `${ts}px ${MONO}`, bold: `bold ${ts}px ${MONO}`, thick: true, size: ts,
           ink: '#2b2a28', alpha: 0.62 + r() * 0.38, dy: (r() - 0.5) * 1.6,
         });
         lh = ts * 1.75;
       } else if (style === 'terminal') {
-        // Pantalla de ordenador antigua: texto verde sobre negro y líneas.
-        g.fillStyle = '#040806';
-        g.fillRect(0, 0, PW, PH);
+        Object.assign(paper, { fill: '#040806', grain: 'rgba(80,255,140,0.03)', grainN: 600, scan: true });
         const ts = fs * 1.1;
-        g.font = `bold ${ts}px ${MONO}`;
-        g.fillStyle = '#7dffa8';
-        g.textAlign = 'left';
-        g.fillText('$ cat ' + title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '_').slice(0, 30) + '.txt', m, m + ts);
+        text('$ cat ' + title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '_').slice(0, 30) + '.txt', m, m + ts, `bold ${ts}px ${MONO}`, ts, '#7dff9f');
         regions = [{ x: m, y: m + ts * 1.6, w: PW - 2 * m, h: PH - 2 * m - ts * 1.6 }];
         tokenStyle = (r) => ({ font: `${ts}px ${MONO}`, bold: `bold ${ts}px ${MONO}`, size: ts, ink: r() < 0.05 ? '#d8ffe4' : '#38e07a' });
         lh = ts * 1.5;
       } else {
-        // Collage: palabras recortadas de revistas pegadas sobre un tablero.
-        g.fillStyle = '#16121d';
-        g.fillRect(0, 0, PW, PH);
-        for (let i = 0; i < 14; i++) {
-          g.save();
-          g.translate(rng() * PW, rng() * PH);
-          g.rotate((rng() - 0.5) * 0.5);
-          g.fillStyle = `rgba(235,225,205,${0.04 + rng() * 0.06})`;
-          g.fillRect(-PW * 0.12, -PH * 0.08, PW * (0.1 + rng() * 0.2), PH * (0.08 + rng() * 0.14));
-          g.restore();
-        }
+        Object.assign(paper, { fill: '#16121d', grain: 'rgba(255,255,255,0.03)', grainN: 600, patches: true });
         const fonts = [
-          (s) => `900 ${s}px "Inter Tight", ${FONT}`,
+          (s) => `900 ${s}px ${SANS}`,
           (s) => `400 ${s}px "Permanent Marker", ${FONT}`,
           (s) => `bold ${s}px ${SERIF}`,
           (s) => `italic bold ${s}px ${SERIF}`,
@@ -1849,14 +1814,14 @@
       };
 
       // ---- Composición en columnas / filas ----
-      const layout = (tokens) => {
+      const layout = (tokens, special) => {
         const placed = [];
         const r = rngFrom(L.seed ^ 0x77);
         let ri = 0, x = regions[0].x, y = regions[0].y + lh;
         for (let i = 0; i < tokens.length; i++) {
           const st = tokenStyle(r);
-          g.font = st.font;
-          const tw = g.measureText(tokens[i]).width;
+          const isT = special && special.has(i);
+          const tw = measure(tokens[i], isT ? st.bold : st.font) * (isT && st.thick ? 1.04 : 1);
           const pad = rowMode ? st.size * 0.3 : 0;
           const bw = tw + pad * 2;
           const space = rowMode ? fs * 0.5 : st.size * 0.3;
@@ -1867,7 +1832,7 @@
             if (ri >= regions.length) break;
             x = regions[ri].x; y = regions[ri].y + lh;
           }
-          placed.push({ text: tokens[i], x, y, w: bw, tw, pad, ...st });
+          placed.push({ text: tokens[i], x, y, w: bw, tw, pad, target: isT, ...st });
           x += bw + space;
         }
         return placed;
@@ -1882,106 +1847,230 @@
         for (let k = 1; k < n; k++) if (slots[k] <= slots[k - 1]) slots[k] = slots[k - 1] + 1;
         const tokens = makeTokens(4000);
         slots.forEach((s, k) => { tokens[s] = targets[k]; });
-        placed = layout(tokens);
+        placed = layout(tokens, new Set(slots));
         if (slots[n - 1] < placed.length) break;
       }
 
-      // ---- Pintar ----
-      for (const p of placed) {
-        g.font = p.font;
-        g.globalAlpha = p.alpha || 1;
-        if (rowMode) {
-          g.save();
-          g.translate(p.x + p.w / 2, p.y - p.size * 0.32);
-          g.rotate(p.rot);
-          g.fillStyle = 'rgba(0,0,0,0.35)';
-          g.fillRect(-p.w / 2 + 3, -p.size * 0.62 + 4, p.w, p.size * 1.24);
-          g.fillStyle = p.chip;
-          g.fillRect(-p.w / 2, -p.size * 0.62, p.w, p.size * 1.24);
-          g.fillStyle = p.ink;
-          g.textAlign = 'center';
-          g.textBaseline = 'middle';
-          g.fillText(p.text, 0, 0);
-          g.restore();
-        } else {
-          g.textAlign = 'left';
-          g.textBaseline = 'alphabetic';
-          g.fillStyle = p.ink;
-          if (p.rot) {
-            g.save();
-            g.translate(p.x, p.y + (p.dy || 0));
-            g.rotate(p.rot);
-            g.fillText(p.text, 0, 0);
-            g.restore();
-          } else g.fillText(p.text, p.x, p.y + (p.dy || 0));
-        }
-      }
-      g.globalAlpha = 1;
-      if (style === 'terminal') {
-        // Líneas de barrido de pantalla.
-        g.fillStyle = 'rgba(0,0,0,0.28)';
-        for (let y = 0; y < PH; y += 3) g.fillRect(0, y, PW, 1);
-      }
-
-      // Resaltado de cada palabra (sin reescribirla): o se le pinta el fondo
-      // con rotulador fluorescente transparente, o la propia palabra cambia
-      // de color. Se elige al azar en cada una y el color no se repite seguido.
-      // En el collage el recorte entero cambia de color (fondo y letra).
+      // ---- La palabra buscada ya está impresa con su peculiaridad ----
+      // Va en negrilla y, al azar: marcada con resaltador (de verdad: bordes
+      // irregulares, punta biselada, dos pasadas y vetas) o impresa en color.
+      // En la pantalla de ordenador, seleccionada (bloque de color) o en color.
+      const MARK = ['#fff23a', '#ff6fb5', '#7dff6a', '#ffa53a', '#6fd3ff', '#c08bff'];
+      const INK = style === 'terminal'
+        ? ['#ff4f8b', '#ffe14a', '#5ee8ff', '#ff9a3d', '#c69bff']
+        : ['#d7102f', '#e0115f', '#1f4fd6', '#e05a00', '#0e8a44', '#7a2bd2'];
       const CHIP = [
         ['#ff2d6f', '#ffffff'], ['#ffe14a', '#d0102b'], ['#111014', '#ff3b5c'], ['#ff7ab8', '#2a0717'],
         ['#2de2e6', '#16101e'], ['#ff8a1f', '#ffffff'], ['#b8ff3c', '#18161c'], ['#ffffff', '#e0115f'],
         ['#e0115f', '#ffe14a'], ['#7b5cff', '#ffffff'],
       ];
-      const MARK = ['#ffe14a', '#ff7ab8', '#ff3d8b', '#9dff5a', '#ffa53d', '#5ee8ff', '#c69bff'];
-      const INK = style === 'terminal'
-        ? ['#ff4f8b', '#ffe14a', '#5ee8ff', '#ff9a3d', '#c69bff']
-        : ['#e0115f', '#d7261e', '#1f5bff', '#ff6a00', '#0e9f4d', '#8a2be2'];
       const pickFrom = (list, prev) => {
         let i = Math.floor(rng() * list.length);
         if (list[i] === prev) i = (i + 1) % list.length;
         return list[i];
       };
-      let lastMark = null, lastInk = null, lastChip = -1;
-      const found = slots.map((s) => placed[Math.min(s, placed.length - 1)]).map((p) => {
-        let ci = Math.floor(rng() * CHIP.length);
-        if (ci === lastChip) ci = (ci + 1) % CHIP.length;
-        lastChip = ci;
-        const mode = style === 'collage' ? 'chip' : rng() < 0.6 ? 'fondo' : 'color';
-        const mark = mode === 'fondo' ? (lastMark = pickFrom(MARK, lastMark)) : null;
-        const recolor = mode === 'color' ? (lastInk = pickFrom(INK, lastInk)) : null;
-        return {
-          ...p,
-          cx: p.x + p.w / 2,
-          cy: p.y - p.size * 0.32 + (p.dy || 0),
-          hl: (rng() - 0.5) * 0.05, // inclinación del rotulador
-          mode, mark, recolor,
-          bg: CHIP[ci][0], fg: CHIP[ci][1],
-        };
+      let lastMark = null, lastInk = null, lastChip = null;
+      const found = [];
+      const slotSet = new Set(slots);
+      placed.forEach((p, i) => {
+        const isT = slotSet.has(i);
+        const by = p.y + (p.dy || 0);
+        if (rowMode) {
+          let chip = p.chip, ink = p.ink, hi = null;
+          if (isT) hi = lastChip = pickFrom(CHIP, lastChip);
+          items.push({
+            t: 'chip', text: p.text, cx: p.x + p.w / 2, cy: p.y - p.size * 0.32, w: p.w, h: p.size * 1.24,
+            rot: p.rot, chip, ink, font: p.font, size: p.size,
+            box: box(p.x - p.size, p.y - p.size * 1.3, p.x + p.w + p.size, p.y + p.size * 0.8),
+          });
+          if (isT) found.push({ ...p, cx: p.x + p.w / 2, cy: p.y - p.size * 0.32, bg: hi[0], fg: hi[1] });
+          return;
+        }
+        let fill = p.ink;
+        if (isT) {
+          const mode = rng() < 0.6 ? 'marca' : 'tinta';
+          if (mode === 'marca') {
+            const color = lastMark = pickFrom(MARK, lastMark);
+            if (style === 'terminal') {
+              // Selección de terminal: bloque de color y la letra oscura.
+              rect(p.x - p.size * 0.12, by - p.size * 0.85, p.tw + p.size * 0.24, p.size * 1.12, color);
+              fill = '#04120a';
+            } else {
+              items.push(this.highlighterStroke(p.x, by, p.tw, p.size, color, rngFrom((L.seed ^ 0x3c3c) + i)));
+            }
+          } else {
+            fill = lastInk = pickFrom(INK, lastInk);
+          }
+          found.push({ ...p, cx: p.x + p.tw / 2, cy: by - p.size * 0.32, w: p.tw });
+        }
+        items.push({
+          t: 'text', text: p.text, x: p.x, y: by, font: isT ? p.bold : p.font, size: p.size, fill, w: p.tw,
+          align: 'left', alpha: isT ? 1 : p.alpha, rot: p.rot, thick: isT && p.thick,
+          box: box(p.x - p.size, by - p.size * 1.2, p.x + p.tw + p.size, by + p.size * 0.6),
+        });
       });
-      return { canvas: c, PW, PH, targets: found, rot: (rng() - 0.5) * 0.05, style };
-    }
 
-    // Versiones desenfocadas de la página (reducir por pasos y ampliar):
-    // media, para cerca de la palabra, y fuerte, para lo lejano.
-    midBlurPage(pg) {
-      if (pg.mid) return pg.mid;
-      let src = pg.canvas;
-      for (const f of [0.6, 0.4, 0.3]) {
-        const c = document.createElement('canvas');
-        c.width = Math.max(1, Math.round(pg.PW * f));
-        c.height = Math.max(1, Math.round(pg.PH * f));
-        const g = c.getContext('2d');
-        g.imageSmoothingQuality = 'high';
-        g.drawImage(src, 0, 0, c.width, c.height);
-        src = c;
+      const pg = { PW, PH, items, paper, targets: found, rot: (rng() - 0.5) * 0.05, style, seed: L.seed };
+      // Imagen completa (para verla de lejos y para desenfocar) y otra solo
+      // con el papel (fondo de la zona nítida).
+      const q = Math.min(this.dpr || 1, 2);
+      pg.q = q;
+      pg.full = document.createElement('canvas');
+      pg.full.width = Math.ceil(PW * q);
+      pg.full.height = Math.ceil(PH * q);
+      const g = pg.full.getContext('2d');
+      g.scale(q, q);
+      this.paintPaper(g, pg);
+      this.drawItems(g, pg, null);
+      if (paper.scan) {
+        g.fillStyle = 'rgba(0,0,0,0.28)';
+        for (let y = 0; y < PH; y += 3) g.fillRect(0, y, PW, 1);
       }
-      pg.mid = src;
-      return src;
+      pg.paperImg = document.createElement('canvas');
+      pg.paperImg.width = Math.ceil(PW * 0.5);
+      pg.paperImg.height = Math.ceil(PH * 0.5);
+      const pgc = pg.paperImg.getContext('2d');
+      pgc.scale(0.5, 0.5);
+      this.paintPaper(pgc, pg);
+      return pg;
     }
 
+    // Trazo de resaltador: bordes de arriba y abajo irregulares, punta
+    // biselada en los extremos, una segunda pasada que no coincide del todo
+    // (zona más intensa) y vetas finas a lo largo, como deja el rotulador.
+    highlighterStroke(x, baseline, w, size, color, r) {
+      const padL = size * 0.16, padR = size * 0.2;
+      const x0 = x - padL, x1 = x + w + padR;
+      const top = baseline - size * 0.8 + (r() - 0.5) * size * 0.08;
+      const bot = baseline + size * 0.2 + (r() - 0.5) * size * 0.08;
+      const slant = size * 0.22;
+      const N = Math.max(6, Math.round((x1 - x0) / (size * 0.3)));
+      const edge = (y0) => Array.from({ length: N + 1 }, (_, i) => y0 + (r() - 0.5) * size * 0.07);
+      const topY = edge(top), botY = edge(bot);
+      const pass2 = { dy: (r() - 0.5) * size * 0.22, cut0: r() * 0.15, cut1: r() * 0.2, a: 0.35 + r() * 0.2 };
+      const streaks = Array.from({ length: 3 + Math.floor(r() * 3) }, () => ({
+        y: top + (bot - top) * (0.1 + r() * 0.8), h: size * (0.02 + r() * 0.05),
+        s: r() * 0.3, e: 0.7 + r() * 0.3, a: 0.12 + r() * 0.2,
+      }));
+      return {
+        t: 'mark', x0, x1, top, bot, slant, N, topY, botY, pass2, streaks, fill: color,
+        rot: (r() - 0.5) * 0.035, ox: x0, oy: baseline,
+        box: { x0: x0 - size, y0: top - size, x1: x1 + slant + size, y1: bot + size },
+      };
+    }
+
+    paintPaper(g, pg) {
+      const { PW, PH, paper } = pg;
+      const rng = rngFrom(pg.seed ^ 0x9a9a);
+      g.fillStyle = paper.fill;
+      g.fillRect(0, 0, PW, PH);
+      if (paper.vignette) {
+        const vg = g.createRadialGradient(PW / 2, PH / 2, PH * 0.3, PW / 2, PH / 2, PW * 0.75);
+        vg.addColorStop(0, 'rgba(0,0,0,0)');
+        vg.addColorStop(1, paper.vignette);
+        g.fillStyle = vg;
+        g.fillRect(0, 0, PW, PH);
+      }
+      if (paper.patches) {
+        for (let i = 0; i < 14; i++) {
+          g.save();
+          g.translate(rng() * PW, rng() * PH);
+          g.rotate((rng() - 0.5) * 0.5);
+          g.fillStyle = `rgba(235,225,205,${0.04 + rng() * 0.06})`;
+          g.fillRect(-PW * 0.12, -PH * 0.08, PW * (0.1 + rng() * 0.2), PH * (0.08 + rng() * 0.14));
+          g.restore();
+        }
+      }
+      g.fillStyle = paper.grain;
+      for (let i = 0; i < paper.grainN; i++) g.fillRect(rng() * PW, rng() * PH, 1 + rng() * 1.5, 1 + rng() * 1.5);
+    }
+
+    // Dibuja los elementos de la página que caen dentro de "view" (o todos).
+    drawItems(g, pg, view) {
+      const inView = (b) => !view || (b.x1 > view.x0 && b.x0 < view.x1 && b.y1 > view.y0 && b.y0 < view.y1);
+      for (const it of pg.items) {
+        if (!inView(it.box)) continue;
+        if (it.t === 'rect') {
+          g.fillStyle = it.fill;
+          g.fillRect(it.x, it.y, it.w, it.h);
+        } else if (it.t === 'mark') {
+          g.save();
+          g.translate(it.ox, it.oy);
+          g.rotate(it.rot);
+          g.translate(-it.ox, -it.oy);
+          g.globalCompositeOperation = pg.style === 'terminal' ? 'screen' : 'multiply';
+          g.fillStyle = it.fill;
+          // Contorno: el borde de arriba va desplazado (punta biselada).
+          const path = (dy, c0, c1) => {
+            const span = it.x1 - it.x0;
+            const a0 = it.x0 + span * c0, a1 = it.x1 - span * c1;
+            g.beginPath();
+            g.moveTo(a0 + it.slant, it.topY[0] + dy);
+            for (let i = 0; i <= it.N; i++) {
+              const x = it.x0 + (span * i) / it.N;
+              if (x > a0 && x < a1) g.lineTo(x + it.slant, it.topY[i] + dy);
+            }
+            g.lineTo(a1 + it.slant, it.topY[it.N] + dy);
+            g.lineTo(a1, it.botY[it.N] + dy);
+            for (let i = it.N; i >= 0; i--) {
+              const x = it.x0 + (span * i) / it.N;
+              if (x > a0 && x < a1) g.lineTo(x, it.botY[i] + dy);
+            }
+            g.lineTo(a0, it.botY[0] + dy);
+            g.closePath();
+          };
+          g.globalAlpha = 0.62;
+          path(0, 0, 0);
+          g.fill();
+          g.globalAlpha = it.pass2.a;
+          path(it.pass2.dy, it.pass2.cut0, it.pass2.cut1);
+          g.fill();
+          for (const s of it.streaks) {
+            g.globalAlpha = s.a;
+            const span = it.x1 - it.x0;
+            g.fillRect(it.x0 + span * s.s + it.slant * 0.5, s.y, span * (s.e - s.s), s.h);
+          }
+          g.restore();
+        } else if (it.t === 'chip') {
+          g.save();
+          g.translate(it.cx, it.cy);
+          g.rotate(it.rot);
+          g.fillStyle = 'rgba(0,0,0,0.35)';
+          g.fillRect(-it.w / 2 + 3, -it.h / 2 + 4, it.w, it.h);
+          g.fillStyle = it.chip;
+          g.fillRect(-it.w / 2, -it.h / 2, it.w, it.h);
+          g.font = it.font;
+          g.fillStyle = it.ink;
+          g.textAlign = 'center';
+          g.textBaseline = 'middle';
+          g.fillText(it.text, 0, 0);
+          g.restore();
+        } else {
+          g.save();
+          g.font = it.font;
+          g.textAlign = it.align;
+          g.textBaseline = 'alphabetic';
+          g.fillStyle = it.fill;
+          if (it.alpha != null) g.globalAlpha = it.alpha;
+          g.translate(it.x, it.y);
+          if (it.rot) g.rotate(it.rot);
+          g.fillText(it.text, 0, 0);
+          if (it.thick) {
+            // Negrilla extra para letras que no tienen versión gruesa.
+            g.strokeStyle = it.fill;
+            g.lineWidth = it.size * 0.045;
+            g.lineJoin = 'round';
+            g.strokeText(it.text, 0, 0);
+          }
+          g.restore();
+        }
+      }
+    }
+
+    // Versión muy desenfocada de la página (reducir por pasos y ampliar).
     blurredPage(pg) {
       if (pg.blurred) return pg.blurred;
-      let src = pg.canvas;
+      let src = pg.full;
       for (const f of [0.5, 0.25, 0.12, 0.06]) {
         const c = document.createElement('canvas');
         c.width = Math.max(1, Math.round(pg.PW * f));
@@ -2001,10 +2090,10 @@
       return up;
     }
 
-    // Dibuja la página (img) con la cámara en una capa aparte, la recorta con
-    // un degradado circular (opaca dentro de r0, transparente desde r1) y la
-    // pone encima de lo que ya hay.
-    focusLayer(pg, img, camera, fx, fy, r0, r1, a, slot) {
+    // Dibuja (draw) con la cámara en una capa aparte, la recorta con un
+    // degradado circular (opaca dentro de r0, transparente desde r1) y la pone
+    // encima de lo que ya hay.
+    focusLayer(draw, camera, fx, fy, r0, r1, a, slot) {
       const { ctx } = this;
       const W = this.w, H = this.h, dpr = this.dpr || 1;
       if (!this.layers) this.layers = {};
@@ -2014,11 +2103,12 @@
       const g = fl.getContext('2d');
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.globalCompositeOperation = 'source-over';
+      g.globalAlpha = 1;
       g.clearRect(0, 0, lw, lh);
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.save();
       camera(g);
-      g.drawImage(img, 0, 0, pg.PW, pg.PH);
+      draw(g);
       g.restore();
       const mask = g.createRadialGradient(fx, fy, r0, fx, fy, r1);
       mask.addColorStop(0, 'rgba(0,0,0,1)');
@@ -2107,6 +2197,10 @@
         const dx = (x - cam.x) * cam.Z, dy = (y - cam.y) * cam.Z;
         return { x: W / 2 + dx * cs - dy * sn, y: fy + dx * sn + dy * cs };
       };
+      const toPage = (x, y) => {
+        const dx = (x - W / 2) / cam.Z, dy = (y - fy) / cam.Z;
+        return { x: cam.x + dx * cs + dy * sn, y: cam.y - dx * sn + dy * cs };
+      };
       const camera = (c) => {
         c.translate(W / 2, fy);
         c.scale(cam.Z, cam.Z);
@@ -2118,7 +2212,6 @@
       L.items.forEach((it, k) => { if (L.still || t >= it.t - 0.06) cur = k; });
       if (hold) cur = L.items.length - 1;
 
-      // Foco: alrededor de la palabra actual (o del centro si aún no hay).
       let fx = W / 2, fyy = fy, fr = W * 0.12;
       if (cur >= 0) {
         const P = pg.targets[cur];
@@ -2127,88 +2220,76 @@
         fr = Math.max(40, P.w * cam.Z * 0.75);
       }
 
-      // Desenfoque radial en degradado, como el enfoque de una cámara: junto
-      // a la palabra la página se lee nítida, un poco más allá empieza a
-      // desenfocarse y en los bordes queda muy borrosa. Son tres capas (muy
-      // desenfocada, medio desenfocada y nítida) fundidas con degradados
-      // circulares alrededor de la palabra.
+      // Fondo: la página muy desenfocada.
       ctx.save();
       ctx.globalAlpha = a;
       camera(ctx);
       ctx.drawImage(this.blurredPage(pg), 0, 0, pg.PW, pg.PH);
       ctx.restore();
-      const near = cam.Z > Zout * 1.5;
-      const R = Math.max(W, H);
-      const sharpIn = near ? Math.max(fr * 1.6, R * 0.16) : R * 0.3;
-      const sharpOut = sharpIn + R * 0.2;
-      const midIn = sharpOut * 0.9;
-      const midOut = midIn + R * 0.3;
-      if (this.quality !== 'low') this.focusLayer(pg, this.midBlurPage(pg), camera, fx, fyy, midIn, midOut, a, 'mid');
-      this.focusLayer(pg, pg.canvas, camera, fx, fyy, sharpIn, sharpOut, a, 'sharp');
 
-      // Palabras encontradas: fondo de color y la letra de otro color, en
-      // negrilla. Se dibujan en vivo, así se ven nítidas a cualquier zoom.
-      ctx.save();
-      ctx.globalAlpha = a;
-      camera(ctx);
-      for (let k = 0; k <= cur; k++) {
-        const P = pg.targets[k];
-        const h = L.still || hold ? 1 : clamp((t - L.items[k].t + 0.06) / 0.26);
-        const isCur = k === cur;
+      const R = Math.max(W, H);
+      const dpr = this.dpr || 1;
+      // ¿La imagen de la página aún se ve nítida a este zoom?
+      const imageSharp = cam.Z * dpr <= pg.q * 1.05;
+      if (imageSharp) {
+        // De lejos: la página tal cual, con el borde desenfocado.
+        this.focusLayer((g) => g.drawImage(pg.full, 0, 0, pg.PW, pg.PH), camera, fx, fyy, R * 0.3, R * 0.75, a, 'sharp');
+      } else {
+        // De cerca: desenfoque radial en degradado. Un anillo con la imagen
+        // de la página (suave a este zoom) y, en el centro, la página
+        // dibujada letra a letra, nítida.
+        const sharpIn = Math.max(fr * 1.5, R * 0.16);
+        const sharpOut = sharpIn + R * 0.18;
+        if (this.quality !== 'low') {
+          this.focusLayer((g) => g.drawImage(pg.full, 0, 0, pg.PW, pg.PH), camera, fx, fyy, sharpOut * 0.85, sharpOut + R * 0.3, a, 'mid');
+        }
+        // Solo lo que cae en pantalla (cerca del foco).
+        const c0 = toPage(0, 0), c1 = toPage(W, 0), c2 = toPage(0, H), c3 = toPage(W, H);
+        const view = {
+          x0: Math.min(c0.x, c1.x, c2.x, c3.x), x1: Math.max(c0.x, c1.x, c2.x, c3.x),
+          y0: Math.min(c0.y, c1.y, c2.y, c3.y), y1: Math.max(c0.y, c1.y, c2.y, c3.y),
+        };
+        this.focusLayer((g) => {
+          g.drawImage(pg.paperImg, 0, 0, pg.PW, pg.PH);
+          this.drawItems(g, pg, view);
+        }, camera, fx, fyy, sharpIn, sharpOut, a, 'sharp');
+      }
+
+      // Collage: el recorte encontrado se levanta y cambia de color.
+      if (pg.style === 'collage') {
         ctx.save();
-        if (pg.style === 'collage') {
-          // El recorte se levanta y cambia de color (fondo y letra).
+        ctx.globalAlpha = a;
+        camera(ctx);
+        for (let k = 0; k <= cur; k++) {
+          const P = pg.targets[k];
+          const h = L.still || hold ? 1 : clamp((t - L.items[k].t + 0.06) / 0.26);
+          const isCur = k === cur;
+          ctx.save();
           ctx.translate(P.cx, P.cy);
-          ctx.font = P.font;
           const lift = 1 + 0.3 * easeOutBack(h) * (isCur ? 1 : 0.3);
           ctx.rotate(P.rot * (1 - 0.6 * h));
           ctx.scale(lift, lift);
+          const ch = P.size * 1.24;
           ctx.globalAlpha = a * 0.5;
           ctx.fillStyle = '#000';
-          ctx.fillRect(-P.w / 2 + 5, -P.size * 0.62 + 7, P.w, P.size * 1.24);
+          ctx.fillRect(-P.w / 2 + 5, -ch / 2 + 7, P.w, ch);
           ctx.globalAlpha = a;
           ctx.fillStyle = h > 0.3 ? P.bg : P.chip;
-          ctx.fillRect(-P.w / 2, -P.size * 0.62, P.w, P.size * 1.24);
+          ctx.fillRect(-P.w / 2, -ch / 2, P.w, ch);
+          ctx.font = P.font;
           ctx.fillStyle = h > 0.3 ? P.fg : P.ink;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText(P.text, 0, 0);
-        } else {
-          // La palabra del propio texto, en su sitio: se toma su línea base.
-          ctx.translate(P.x, P.y + (P.dy || 0));
-          if (P.rot) ctx.rotate(P.rot);
-          if (P.mode === 'fondo') {
-            // Rotulador fluorescente: se mezcla con el papel (multiplicar),
-            // así la tinta de la palabra se sigue viendo debajo. En la
-            // pantalla de ordenador, al revés (aclarar).
-            const padX = P.size * 0.2;
-            const full = P.tw + padX * 2;
-            const ww = full * easeOut(h);
-            ctx.rotate(P.hl);
-            ctx.globalCompositeOperation = pg.style === 'terminal' ? 'screen' : 'multiply';
-            ctx.globalAlpha = a * (pg.style === 'terminal' ? 0.55 : 0.9) * (isCur ? 1 : 0.85);
-            ctx.fillStyle = P.mark;
-            ctx.fillRect(-padX, -P.size * 0.86, ww, P.size * 1.14);
-            ctx.globalAlpha *= 0.35;
-            ctx.fillRect(-padX + 2, -P.size * 0.78, ww * 0.97, P.size * 0.98);
-          } else {
-            // Cambio de color de la misma palabra (misma letra, mismo sitio).
-            ctx.globalAlpha = a * easeOut(h);
-            ctx.font = P.font;
-            ctx.textAlign = 'left';
-            ctx.textBaseline = 'alphabetic';
-            ctx.fillStyle = P.recolor;
-            ctx.fillText(P.text, 0, 0);
-          }
+          ctx.restore();
         }
         ctx.restore();
       }
-      ctx.restore();
 
       // Penumbra alrededor y arriba/abajo, para que el reloj y la lista de
       // letra se lean sobre el papel.
-      const focusA = cur >= 0 ? 0.55 : 0.4;
-      const gr = ctx.createRadialGradient(fx, fyy, Math.max(30, fr), fx, fyy, Math.max(W, H) * 0.7);
+      const focusA = cur >= 0 ? 0.5 : 0.38;
+      const gr = ctx.createRadialGradient(fx, fyy, Math.max(30, fr), fx, fyy, R * 0.7);
       gr.addColorStop(0, 'rgba(6,5,12,0)');
       gr.addColorStop(1, `rgba(6,5,12,${focusA})`);
       ctx.globalAlpha = a;
@@ -2230,7 +2311,7 @@
       // Deja lista la página del verso siguiente para que no haya tirón.
       if (!hold && !L.still && exit === 0 && L.index != null && t > L.start + 0.6) {
         const nextL = L.index + 1 < this.lines.length ? this.build(L.index + 1) : null;
-        if (nextL) { const np = this.searchPage(nextL); this.blurredPage(np); this.midBlurPage(np); }
+        if (nextL) this.blurredPage(this.searchPage(nextL));
       }
     }
 
