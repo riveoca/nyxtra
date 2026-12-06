@@ -2433,7 +2433,7 @@ dependencies = [
 name = "nyxtra"
 version = "1.5.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "cpal",
  "percent-encoding",
  "reqwest 0.12.28",
