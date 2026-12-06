@@ -7,6 +7,13 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Corregido
+
+- El modo ambiente tardaba unos 3 s en aparecer y daba un tirón al hacerlo: la ventana oculta
+  esperaba un fotograma que nunca llegaba (una ventana oculta no anima). Ahora aparece al momento.
+- Menos tirones sueltos durante la animación: los puntos de cada trazo se reutilizan entre
+  fotogramas en vez de crear cientos de objetos nuevos que el motor web tenía que ir limpiando.
+
 ### Cambiado
 
 - La letra en lista ocupa una franja más pequeña, centrada en la parte de abajo (verso anterior,
