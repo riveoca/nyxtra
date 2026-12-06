@@ -29,8 +29,9 @@ cualquier reproductor que publique lo que suena en el sistema.
 
 - **Modo ambiente:** aparece a pantalla completa tras unos segundos sin tocar nada (solo si hay
   música, configurable). Al mover el ratón o pulsar una tecla bloquea la sesión antes de quitarse.
-- **Letra como constelación:** un cometa dibuja el trazo hasta cada palabra cuando se canta. Hay ocho
-  estilos de trazo (fluida, arcos, estelar, punteada, hilo, eléctrica, cuerda de guitarra y señal)
+- **Letra como constelación:** un cometa dibuja el trazo hasta cada palabra cuando se canta. Hay nueve
+  estilos de trazo (fluida, arcos, estelar, punteada, hilo, eléctrica, cuerda de guitarra, señal y
+  pulso de electrocardiograma)
   que cambian por estrofa; el estribillo repite siempre el suyo.
 - **Letra en lista:** en la mitad inferior, al estilo de Spotify, con el verso actual resaltado y
   el resto desvanecido.

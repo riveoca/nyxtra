@@ -29,8 +29,8 @@ and any player that publishes what is playing to the system.
 
 - **Ambient mode:** goes full screen after a few idle seconds (only while music plays, configurable).
   Moving the mouse or pressing a key locks the session before it goes away.
-- **Lyrics as a constellation:** a comet draws the stroke to each word as it is sung. Eight stroke
-  styles (flowing, arcs, star map, dotted, thread, electric, guitar string and signal) change per
+- **Lyrics as a constellation:** a comet draws the stroke to each word as it is sung. Nine stroke
+  styles (flowing, arcs, star map, dotted, thread, electric, guitar string, signal and heartbeat) change per
   stanza; the chorus always gets the same one.
 - **Lyrics list:** in the bottom half, Spotify style, with the current line highlighted and the
   rest faded out.
