@@ -333,6 +333,12 @@ fn load_art(url: String) -> Option<String> {
     Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
+/// Portada guardada por la plataforma (ver platform::ART).
+#[tauri::command]
+fn get_cached_art() -> Option<String> {
+    platform::ART.lock().unwrap().clone()
+}
+
 #[tauri::command]
 async fn player_command(player: String, action: String) -> Result<(), String> {
     Platform::new().player(&player, &action)
@@ -424,8 +430,9 @@ fn hide_ambient(app: AppHandle, state: State<'_, AppState>) {
 /// La interfaz informa de su fluidez cada pocos segundos (para diagnosticar
 /// tirones). Solo se escribe en la salida de error del proceso.
 #[tauri::command]
-fn perf_report(window: tauri::Window, fps: f64, worst_ms: f64, long_frames: u32) {
-    log(&format!("[perf] {} fps={fps:.0} peor={worst_ms:.0}ms tirones={long_frames}", window.label()));
+fn perf_report(window: tauri::Window, fps: f64, worst_ms: f64, long_frames: u32, quality: Option<String>) {
+    let q = quality.unwrap_or_default();
+    log(&format!("[perf] {} fps={fps:.0} peor={worst_ms:.0}ms tirones={long_frames} calidad={q}", window.label()));
 }
 
 /// Cierra la ventana y el vigilante: el modo ambiente deja de funcionar
@@ -635,6 +642,7 @@ fn run_app(mode: Mode) {
         .invoke_handler(tauri::generate_handler![
             get_lyrics,
             load_art,
+            get_cached_art,
             player_command,
             player_seek,
             get_local_lyrics,

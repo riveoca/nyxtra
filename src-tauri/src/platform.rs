@@ -14,6 +14,11 @@ pub struct Platform {
     inner: imp::Inner,
 }
 
+/// Última portada leída del sistema (Windows la entrega como imagen, no
+/// como enlace). Se guarda aquí y la interfaz la pide una vez por canción;
+/// así no viaja una imagen de cientos de KB en cada actualización.
+pub static ART: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
 impl Platform {
     pub fn new() -> Self {
         Self { inner: imp::Inner::new() }
@@ -116,6 +121,7 @@ mod imp {
         manager: Option<Manager>,
         /// Portada ya convertida, para no releerla en cada consulta.
         art_cache: Option<(String, String)>,
+        art_seq: u64,
         awake: bool,
     }
 
@@ -148,7 +154,7 @@ mod imp {
 
     impl Inner {
         pub fn new() -> Self {
-            Self { manager: manager(), art_cache: None, awake: false }
+            Self { manager: manager(), art_cache: None, art_seq: 0, awake: false }
         }
 
         pub fn now_playing(&mut self) -> Option<NowPlaying> {
@@ -195,11 +201,25 @@ mod imp {
             }
 
             let track_id = format!("{player}|{artist}|{title}");
+            // A la interfaz solo le llega "nyxtra-art:<n>"; la imagen se pide
+            // aparte con el comando get_cached_art cuando cambia.
             let art_url = match &self.art_cache {
                 Some((id, url)) if *id == track_id => url.clone(),
                 _ => {
-                    let url = read_thumbnail(&props).unwrap_or_default();
-                    self.art_cache = Some((track_id.clone(), url.clone()));
+                    let data = read_thumbnail(&props);
+                    let url = match data {
+                        Some(d) => {
+                            self.art_seq += 1;
+                            *super::ART.lock().unwrap() = Some(d);
+                            format!("nyxtra-art:{}", self.art_seq)
+                        }
+                        None => String::new(),
+                    };
+                    // Si la app aún no ha publicado la portada, se reintenta
+                    // en la siguiente consulta (no se guarda el vacío).
+                    if !url.is_empty() {
+                        self.art_cache = Some((track_id.clone(), url.clone()));
+                    }
                     url
                 }
             };

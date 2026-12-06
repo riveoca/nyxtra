@@ -119,10 +119,13 @@
       // de dejar acumular hasta 0,35 s como antes.
       base.pos += err * 0.3;
     }
+    const artChanged = p && np && key === lastKey && p.art_url !== np.art_url && p.art_url;
     np = p;
     if (key !== lastKey) {
       lastKey = key;
       onTrackChange(p);
+    } else if (artChanged) {
+      setArt(p.art_url, key); // la portada llegó después que la canción
     }
     const icon = p && p.status === 'Playing' ? 'pause' : 'play';
     if ($('play').dataset.icon !== icon) {
@@ -196,6 +199,10 @@
     let src = url || '';
     if (src.startsWith('file://') && !DEMO) {
       src = (await TAURI.core.invoke('load_art', { url: src }).catch(() => null)) || '';
+      if (key !== lastKey) return;
+    } else if (src.startsWith('nyxtra-art:') && !DEMO) {
+      // Windows: la imagen se guarda en el núcleo y se pide una sola vez.
+      src = (await TAURI.core.invoke('get_cached_art').catch(() => null)) || '';
       if (key !== lastKey) return;
     }
     $('art').src = src || 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
@@ -463,6 +470,27 @@
   $('sync-plus').onclick = () => nudge(200);
   addEventListener('storage', (e) => { if (e.key === SONG_OFF) refreshSongOffset(); });
 
+  // ---------- Calidad automática ----------
+  // Si durante unos segundos no llega a ~40 fps, pasa a calidad baja (menos
+  // resolución y sin los efectos más caros). Solo baja, nunca sube, para no
+  // ir alternando.
+  let avgDt = 16.7, slowSince = 0;
+  function adaptQuality(now, dtMs) {
+    if (dtMs > 250 || document.hidden) return; // pausas, pestaña oculta
+    avgDt += (dtMs - avgDt) * 0.05;
+    if (sky.quality === 'low') return;
+    if (avgDt > 25) {
+      if (!slowSince) slowSince = now;
+      if (now - slowSince > 2500) {
+        sky.setQuality('low');
+        document.body.classList.add('low');
+        if (!DEMO) TAURI.core.invoke('perf_report', { fps: 1000 / avgDt, worstMs: avgDt, longFrames: 0, quality: 'low' }).catch(() => {});
+      }
+    } else {
+      slowSince = 0;
+    }
+  }
+
   // ---------- Medición de fluidez (se envía al registro del núcleo) ----------
   const perf = { frames: 0, worst: 0, long: 0, since: performance.now() };
   function trackPerf(now, dtMs) {
@@ -473,6 +501,7 @@
       if (!DEMO && np && np.status === 'Playing') {
         TAURI.core.invoke('perf_report', {
           fps: (perf.frames * 1000) / (now - perf.since), worstMs: perf.worst, longFrames: perf.long,
+          quality: sky.quality,
         }).catch(() => {});
       }
       Object.assign(perf, { frames: 0, worst: 0, long: 0, since: now });
@@ -483,6 +512,7 @@
     const dtMs = now - lastFrame;
     lastFrame = now;
     trackPerf(now, dtMs);
+    adaptQuality(now, dtMs);
     const t = position();
     smoothAudio(now, Math.min(0.1, dtMs / 1000));
     sky.draw(t + (offsetMs + songOffsetMs) / 1000, now);
