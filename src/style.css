@@ -169,7 +169,7 @@ body:not(.list-off) #clock { top: 4.5vh; }
 }
 #time {
   font-size: clamp(52px, 8.5vw, 128px);
-  font-weight: 200;
+  font-weight: 300;
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
@@ -197,6 +197,14 @@ body:not(.list-off) #clock { top: 4.5vh; }
 #title, #artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #title { font-size: 14px; font-weight: 600; }
 #artist { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .bar { height: 2px; margin-top: 8px; border-radius: 2px; background: var(--line); overflow: hidden; }
 #progress {
   height: 100%;

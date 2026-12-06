@@ -27,6 +27,7 @@
         <div id="title"></div>
         <div id="artist"></div>
         <div class="bar"><div id="progress"></div></div>
+        <div class="times"><span id="t-cur">0:00</span><span id="t-left">-0:00</span></div>
       </div>
       <div id="controls" class="only-window">
         <button id="prev" title="Anterior">${svg('prev')}</button>
@@ -643,6 +644,17 @@
     }
   }
 
+  // Tiempo que va y que falta (solo se toca el texto cuando cambia el segundo).
+  const fmt = (s) => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  let lastShown = -1;
+  function updateTimes(t, len) {
+    const sec = Math.floor(Math.max(0, Math.min(t, len)));
+    if (sec === lastShown) return;
+    lastShown = sec;
+    $('t-cur').textContent = fmt(sec);
+    $('t-left').textContent = '-' + fmt(len - sec);
+  }
+
   function frame(now) {
     const dtMs = now - lastFrame;
     lastFrame = now;
@@ -654,6 +666,7 @@
     updateList(t + (offsetMs + songOffsetMs) / 1000);
     if (np && np.length_ms) {
       $('progress').style.transform = `scaleX(${Math.min(1, (t * 1000) / np.length_ms)})`;
+      updateTimes(t, np.length_ms / 1000);
     }
     requestAnimationFrame(frame);
   }
