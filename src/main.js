@@ -94,6 +94,10 @@
           <option value="aleatorio">Aleatoria (cambia con cada canción)</option>
           <option value="periodico">Periódico</option>
           <option value="libro">Libro</option>
+          <option value="revista">Revista</option>
+          <option value="cuaderno">Cuaderno escrito a mano</option>
+          <option value="maquina">Máquina de escribir</option>
+          <option value="terminal">Pantalla de ordenador</option>
           <option value="collage">Collage</option>
         </select>
       </label>
