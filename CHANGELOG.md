@@ -7,6 +7,11 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Cambiado
+
+- La letra en lista ocupa una franja más pequeña, centrada en la parte de abajo (verso anterior,
+  actual y siguiente) y con el texto centrado. La constelación recupera el espacio del centro.
+
 ## [1.3.0] - 2026-12-06
 
 ### Añadido

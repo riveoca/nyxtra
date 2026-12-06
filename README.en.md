@@ -32,7 +32,7 @@ and any player that publishes what is playing to the system.
 - **Lyrics as a constellation:** a comet draws the stroke to each word as it is sung. Nine stroke
   styles (flowing, arcs, star map, dotted, thread, electric, guitar string, signal and heartbeat) change per
   stanza; the chorus always gets the same one.
-- **Lyrics list:** in the bottom half, Spotify style, with the current line highlighted and the
+- **Lyrics list:** centered at the bottom, Spotify style, with the current line highlighted and the
   rest faded out.
 - **Twinkling stars** and **screen edges** that light up on every beat with the background colors.
 - **Real constellations:** in some stanzas the stars spread across the sky and the lines can cross
