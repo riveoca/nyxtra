@@ -7,6 +7,12 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Corregido
+
+- La calidad automática bajaba a calidad baja por los tirones normales de los primeros segundos al
+  abrirse el modo ambiente, aunque luego fuera a 60 fps. Ahora ignora los primeros 6 s y, si en
+  calidad baja va sobrado, vuelve a probar la calidad alta.
+
 ## [1.1.0] - 2026-12-05
 
 ### Añadido
