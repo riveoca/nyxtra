@@ -206,18 +206,48 @@
     // larga. El estilo sale del texto de su primer verso, así que el
     // estribillo, al repetirse, vuelve con el mismo trazo.
     assignStyles() {
+      // Una estrofa nueva empieza cuando:
+      //  - hay un verso vacío o una pausa de más de 5 s (casi ninguna letra
+      //    de LRCLIB/NetEase trae líneas vacías, así que no basta con eso),
+      //  - vuelve un verso que ya abrió una estrofa antes (el estribillo),
+      //  - o la estrofa actual ya tiene 4 versos.
+      // El estilo sale del texto del primer verso: el estribillo, al volver,
+      // repite su trazo. Dos estrofas seguidas nunca comparten estilo.
       const norm = (s) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').trim();
-      let stanzaStyle = null, prevStyle = null, startNew = true;
+      const openers = new Set();
+      const styleOf = new Map();
+      // Versos que se repiten en la canción: suelen ser el estribillo.
+      const seen = new Map();
+      for (const L of this.lines) { const t = norm(L.text); if (t) seen.set(t, (seen.get(t) || 0) + 1); }
+      let stanzaStyle = null, prevStyle = null, startNew = true, count = 0, opener = '';
       this.lines.forEach((L, k) => {
         const prev = this.lines[k - 1];
-        if (!L.text.trim()) { startNew = true; L.style = stanzaStyle || 'fluida'; return; }
-        if (prev && L.start - prev.start > 7) startNew = true;
+        const text = norm(L.text);
+        if (!text) { startNew = true; L.style = stanzaStyle || 'fluida'; return; }
+        if (prev && L.start - prev.start > 5) startNew = true;
+        // Un verso repetido seguido ("Yulelé, Yulelé…") no abre estrofa.
+        const repeat = prev && norm(prev.text) === text;
+        // Entrar en el estribillo: un verso que se repite en la canción,
+        // cuando el anterior no lo era (si no, cada verso del estribillo
+        // abriría una estrofa propia).
+        const isRep = (t) => seen.get(t) > 1;
+        const chorus = isRep(text) && !(prev && isRep(norm(prev.text))) && text !== opener && count >= 1;
+        if (!repeat && (chorus || count >= 4)) startNew = true;
         if (startNew) {
-          let idx = hash(norm(L.text)) % STYLES.length;
-          if (STYLES[idx] === prevStyle) idx = (idx + 1) % STYLES.length;
-          prevStyle = stanzaStyle = STYLES[idx];
+          let style = styleOf.get(text); // el estribillo recupera su estilo
+          if (!style) {
+            let idx = hash(text) % STYLES.length;
+            if (STYLES[idx] === prevStyle) idx = (idx + 1) % STYLES.length;
+            style = STYLES[idx];
+            styleOf.set(text, style);
+          }
+          prevStyle = stanzaStyle = style;
+          openers.add(text);
+          opener = text;
           startNew = false;
+          count = 0;
         }
+        count++;
         L.style = stanzaStyle;
       });
     }
