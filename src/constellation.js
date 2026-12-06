@@ -347,6 +347,34 @@
         });
       }
 
+      // Pulso: como en un electrocardiograma real, el eje horizontal es el
+      // tiempo. Palabras rápidas → picos pegados; pausas → tramo plano largo.
+      if (style === 'pulso' && n > 1) {
+        const t0 = times[0], dur = Math.max(0.3, times[n - 1] - t0);
+        const width = clamp(dur * 260, W * 0.3, W * 0.82); // ~260 px por segundo
+        const left = (W - width) / 2;
+        const minGap = Math.max(12, size * 0.7);
+        const xs = times.map((t) => left + (width * (t - t0)) / dur);
+        for (let k = 1; k < n; k++) if (xs[k] - xs[k - 1] < minGap) xs[k] = xs[k - 1] + minGap;
+        const over = xs[n - 1] - (left + width);
+        if (over > 0) { // si la separación mínima lo alargó, volver a encajarlo
+          const f = width / (xs[n - 1] - xs[0]);
+          for (let k = 0; k < n; k++) xs[k] = left + (xs[k] - xs[0]) * f;
+        }
+        // Etiquetas en dos filas: si una palabra choca con la anterior, su
+        // pico sube a una segunda altura para que no se monten.
+        ctx.font = this.fontFor(size, false);
+        const rowEnd = [-1e9, -1e9];
+        for (let k = 0; k < n; k++) {
+          const half = ctx.measureText(toks[k].text).width / 2 + 5;
+          let row = xs[k] - half > rowEnd[0] + 4 ? 0 : 1;
+          if (row === 1 && xs[k] - half <= rowEnd[1] + 4) row = 0;
+          rowEnd[row] = xs[k] + half;
+          pts[k].x = xs[k];
+          pts[k].y = cy - amp * (row ? 0.95 : 0.4) - rng() * amp * 0.12;
+        }
+      }
+
       const items = toks.map((tk, k) => {
         const s = tk.bg ? size * 0.82 : size;
         ctx.font = this.fontFor(s, false, tk.bg);
