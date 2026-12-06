@@ -1016,27 +1016,38 @@
     // de la palabra en los instantes anteriores, cada vez más tenues: es el
     // desenfoque de movimiento, sin filtros (que en Linux son caros). Al
     // llegar el verso siguiente, las palabras siguen de largo hacia la cámara.
+    flightFont(size, bg) {
+      return `${bg ? 'italic 700' : 800} ${size}px ${FONT}`;
+    }
+
     flightLayout(L) {
       if (L.flight) return L.flight;
       const { w: W, h: H, ctx } = this;
       const n = L.items.length;
-      const size = clamp(W * 0.036, 24, 58) * Math.min(1, Math.sqrt(9 / Math.max(1, n)));
-      const gap = size * 0.34;
-      const maxW = W * 0.78;
-      // Palabras en filas, como un verso escrito, centradas.
-      const ws = L.items.map((it) => {
-        ctx.font = this.fontFor(it.bg ? size * 0.8 : size, !it.bg, it.bg);
-        return ctx.measureText(it.word).width;
-      });
-      const rows = [[]];
-      let rowW = 0;
-      ws.forEach((wd, k) => {
-        if (rows[rows.length - 1].length && rowW + gap + wd > maxW) { rows.push([]); rowW = 0; }
-        rowW += (rows[rows.length - 1].length ? gap : 0) + wd;
-        rows[rows.length - 1].push(k);
-      });
-      const lh = size * 1.4;
+      const maxW = W * 0.88;
       const cy = H * this.cyFrac;
+      // Letra grande y en negrilla. Si el verso no cabe en ~3 filas dentro de
+      // la mitad de la pantalla, se reduce hasta que quepa.
+      let size = clamp(W * 0.075, 44, 150) * Math.min(1, Math.sqrt(6 / Math.max(1, n)));
+      let ws, rows, gap, lh;
+      for (let tries = 0; tries < 12; tries++) {
+        gap = size * 0.3;
+        lh = size * 1.18;
+        ws = L.items.map((it) => {
+          ctx.font = this.flightFont(it.bg ? size * 0.78 : size, it.bg);
+          return ctx.measureText(it.word).width;
+        });
+        rows = [[]];
+        let rowW = 0;
+        ws.forEach((wd, k) => {
+          if (rows[rows.length - 1].length && rowW + gap + wd > maxW) { rows.push([]); rowW = 0; }
+          rowW += (rows[rows.length - 1].length ? gap : 0) + wd;
+          rows[rows.length - 1].push(k);
+        });
+        const widest = Math.max(...ws);
+        if (rows.length * lh <= H * 0.5 * this.ampScale && widest <= maxW) break;
+        size *= 0.88;
+      }
       const rng = rngFrom(L.seed ^ 0x5bd1);
       const pos = new Array(n);
       rows.forEach((row, r) => {
@@ -1044,11 +1055,14 @@
         let x = (W - total) / 2;
         const y = cy + (r - (rows.length - 1) / 2) * lh;
         for (const k of row) {
+          const tx = x + ws[k] / 2;
+          // Recorrido amplio: cada palabra sale de un punto del fondo al
+          // otro lado del centro respecto a su sitio, así cruza la pantalla.
+          const ang = rng() * TAU;
           pos[k] = {
-            x: x + ws[k] / 2, y,
-            // Cada palabra sale de un punto algo distinto del fondo.
-            ox: W / 2 + (rng() - 0.5) * W * 0.12,
-            oy: cy + (rng() - 0.5) * H * 0.08,
+            x: tx, y,
+            ox: W / 2 - (tx - W / 2) * 0.6 + Math.cos(ang) * W * 0.18,
+            oy: cy - (y - cy) * 0.6 + Math.sin(ang) * H * 0.14,
             ph: rng() * TAU,
           };
           x += ws[k] + gap;
@@ -1062,8 +1076,8 @@
       const { ctx } = this;
       const A = this.audio;
       const F = this.flightLayout(L);
-      const FLY = 0.6; // segundos de viaje
-      const LEAD = 0.38; // sale antes para llegar cuando se canta
+      const FLY = 0.85; // segundos de viaje
+      const LEAD = 0.6; // sale antes para llegar cuando se canta
       const ghosts = this.quality === 'low' ? 3 : 6;
       let current = -1;
       if (!L.still) L.items.forEach((it, k) => { if (t >= it.t) current = k; });
@@ -1076,12 +1090,13 @@
         const p = easeOut(clamp(u));
         let x = P.ox + (P.x - P.ox) * p;
         let y = P.oy + (P.y - P.oy) * p;
-        let s = 0.04 + 0.96 * Math.pow(p, 1.6);
+        // Escala de 1 a 10: nace a una décima de su tamaño final.
+        let s = 0.1 + 0.9 * Math.pow(p, 1.4);
         if (e > 0) { // de largo: se abre desde el punto de fuga y crece
-          const g = 1 + e * e * 2.4;
+          const g = 1 + e * e * 3.2;
           x = F.vx + (x - F.vx) * g;
           y = F.vy + (y - F.vy) * g;
-          s *= 1 + e * e * 2.6;
+          s *= 1 + e * e * 3;
         }
         return { x, y, s };
       };
@@ -1106,8 +1121,8 @@
         const e = exit;
         const isCur = k === current && active;
         const P = F.pos[k];
-        ctx.font = this.fontFor(it.bg ? F.size * 0.8 : F.size, !it.bg, it.bg);
-        let a = alpha * clamp(u * 2.5) * (it.bg ? 0.65 : isCur ? 1 : 0.82) * (1 - e);
+        ctx.font = this.flightFont(it.bg ? F.size * 0.78 : F.size, it.bg);
+        let a = alpha * clamp(u * 2.5) * (it.bg ? 0.65 : isCur ? 1 : 0.82) * (1 - e) * (1 - e);
         const here = place(k, u, e);
         // Flota un poco y late con los graves la palabra que se canta.
         if (u >= 1 && e === 0) {
