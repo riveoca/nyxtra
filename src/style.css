@@ -1,12 +1,5 @@
-/* Unbounded (SIL OFL 1.1, ver fonts/OFL-Unbounded.txt): letra de los modos
-   Vuelo y Palabra. Variable, del 200 al 900; incluye acentos y la ñ. */
-@font-face {
-  font-family: "Unbounded";
-  src: url("fonts/unbounded-latin-wght-normal.woff2") format("woff2");
-  font-weight: 200 900;
-  font-display: block;
-}
-/* Modo Palabra: Permanent Marker (Apache 2.0) e Inter Tight (SIL OFL 1.1). */
+/* Letra de los modos Vuelo y Palabra: Permanent Marker (Apache 2.0) e
+   Inter Tight (SIL OFL 1.1). Licencias en fonts/. */
 @font-face {
   font-family: "Permanent Marker";
   src: url("fonts/permanent-marker-latin-400-normal.woff2") format("woff2");

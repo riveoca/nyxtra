@@ -7,8 +7,6 @@
 // solo se escalan, y los destellos grandes se hacen con CSS.
 (function () {
   const FONT = '"Inter", "Cantarell", "Noto Sans", system-ui, sans-serif';
-  // Letra gruesa, ancha y con carácter para los modos Vuelo y Palabra.
-  const DISPLAY = '"Unbounded", ' + FONT;
   const TAU = Math.PI * 2;
   const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
   const easeOut = (x) => 1 - Math.pow(1 - x, 3);
@@ -114,10 +112,9 @@
       addEventListener('resize', () => this.resize());
       this.watchDensity();
       // Las medidas de las palabras dependen de la tipografía: al terminar de
-      // cargar Unbounded, se recalcula la composición.
+      // cargar las fuentes, se recalcula la composición.
       if (document.fonts && document.fonts.load) {
         Promise.all([
-          document.fonts.load(`900 40px "Unbounded"`),
           document.fonts.load(`400 40px "Permanent Marker"`),
           document.fonts.load(`900 40px "Inter Tight"`),
         ]).then(() => this.cache.clear(), () => {});
@@ -1086,8 +1083,10 @@
     // de la palabra en los instantes anteriores, cada vez más tenues: es el
     // desenfoque de movimiento, sin filtros (que en Linux son caros). Al
     // llegar el verso siguiente, las palabras siguen de largo hacia la cámara.
+    // Vuelo usa la misma tipografía que Palabra (marcador o grotesca, en
+    // mayúsculas, con tinta y sombra dura); solo cambia el tamaño.
     flightFont(size, bg) {
-      return `${bg ? 600 : 800} ${size}px ${DISPLAY}`;
+      return this.singleFont(size, bg);
     }
 
     flightLayout(L) {
@@ -1105,7 +1104,8 @@
         lh = size * 1.18;
         ws = L.items.map((it) => {
           ctx.font = this.flightFont(it.bg ? size * 0.78 : size, it.bg);
-          return ctx.measureText(it.word).width;
+          // El trazo del marcador se sale de la caja de cada letra: margen extra.
+          return ctx.measureText(it.word.toLocaleUpperCase('es')).width * (this.wordFont === 'marcador' ? 1.12 : 1.04);
         });
         rows = [[]];
         let rowW = 0;
@@ -1134,6 +1134,8 @@
             ox: W / 2 - (tx - W / 2) * 0.6 + Math.cos(ang) * W * 0.18,
             oy: cy - (y - cy) * 0.6 + Math.sin(ang) * H * 0.14,
             ph: rng() * TAU,
+            size: L.items[k].bg ? size * 0.78 : size,
+            key: this.isKeyWord(L.items[k].word),
           };
           x += ws[k] + gap;
         }
@@ -1171,18 +1173,22 @@
         return { x, y, s };
       };
 
+      this.updateWear();
       ctx.save();
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const word = (it, x, y, s, a, k) => {
+      // Cada palabra es un sprite con su tinta (ver wordSprite): la gastada
+      // debajo y la entera encima, según el volumen.
+      const word = (it, x, y, s, a, k, ghost) => {
         if (a <= 0.01 || s <= 0.02) return;
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.scale(s, s);
+        const P = F.pos[k];
+        const S = this.wordSprite(L, k, P);
+        const w = P.sw * s, h = P.sh * s;
         ctx.globalAlpha = Math.min(1, a);
-        ctx.fillStyle = it.bg ? `rgb(${this.accent})` : '#fff';
-        ctx.fillText(it.word, 0, 0);
-        ctx.restore();
+        ctx.drawImage(S.worn, x - w / 2, y - h / 2, w, h);
+        if (!ghost && this.wear < 0.99) {
+          ctx.globalAlpha = Math.min(1, a) * (1 - this.wear);
+          ctx.drawImage(S.clean, x - w / 2, y - h / 2, w, h);
+        }
+        ctx.globalAlpha = 1;
       };
 
       L.items.forEach((it, k) => {
@@ -1191,7 +1197,6 @@
         const e = exit;
         const isCur = k === current && active;
         const P = F.pos[k];
-        ctx.font = this.flightFont(it.bg ? F.size * 0.78 : F.size, it.bg);
         let a = alpha * clamp(u * 2.5) * (it.bg ? 0.65 : isCur ? 1 : 0.82) * (1 - e) * (1 - e);
         const here = place(k, u, e);
         // Flota un poco y late con los graves la palabra que se canta.
@@ -1207,7 +1212,7 @@
             const g = e > 0 ? place(k, u, Math.max(0, e - back)) : place(k, u - back, 0);
             const d = Math.hypot(g.x - here.x, g.y - here.y) + Math.abs(g.s - here.s) * F.size;
             if (d < 0.6) continue;
-            word(it, g.x, g.y, g.s, a * 0.4 * (1 - j / (ghosts + 1)), k);
+            word(it, g.x, g.y, g.s, a * 0.4 * (1 - j / (ghosts + 1)), k, true);
           }
         }
         if (isCur && e === 0 && this.quality !== 'low') {
@@ -1395,11 +1400,13 @@
         g.fillRect(0, 0, w, h);
         return c;
       };
+      // Las siluetas de color solo se crean si hacen falta (modo Palabra).
+      let red = null, cyan = null;
       P.spr = {
         clean: make(0.35, true),
         worn: make(0.95, true),
-        red: make(0.6, false, 'rgb(255,40,90)'),
-        cyan: make(0.6, false, 'rgb(40,230,255)'),
+        get red() { return red || (red = make(0.6, false, 'rgb(255,40,90)')); },
+        get cyan() { return cyan || (cyan = make(0.6, false, 'rgb(40,230,255)')); },
       };
       P.spriteDpr = this.dpr;
       P.spriteAcc = this.accent;
@@ -1511,6 +1518,15 @@
       ctx.globalAlpha = 1;
     }
 
+    // Desgaste de la tinta según el volumen (suavizado, una vez por fotograma).
+    updateWear() {
+      const now = performance.now();
+      if (this.wearAt && now - this.wearAt < 8) return;
+      this.wearAt = now;
+      const target = clamp((this.audio.level - 0.12) / 0.55);
+      this.wear = this.wear == null ? 0 : this.wear + (target - this.wear) * 0.08;
+    }
+
     drawSingle(L, t, alpha, now, exit) {
       const { ctx } = this;
       const A = this.audio;
@@ -1518,8 +1534,7 @@
       const ghosts = this.quality === 'low' ? 3 : 7;
       const n = L.items.length;
       const begin = (k) => (L.still ? -1e9 : L.items[k].t - LEAD);
-      // Desgaste de la tinta según el volumen (suavizado).
-      this.wear = this.wear == null ? 0 : this.wear + (clamp((A.level - 0.12) / 0.55) - this.wear) * 0.08;
+      this.updateWear();
       const split = this.split || 0;
 
       const place = (P, u, e) => {
