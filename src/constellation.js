@@ -576,7 +576,7 @@
         }
       });
       ctx.strokeStyle = `rgba(255,255,255,${0.7 * alpha})`;
-      ctx.lineWidth = 0.9;
+      ctx.lineWidth = 1.3;
       ctx.stroke();
     }
 
@@ -684,13 +684,13 @@
       const A = this.audio;
       if (style === 'electrica') {
         const f = 0.65 + 0.35 * rngFrom(Math.floor(now / 70))();
-        return { glowA: 0.22 + 0.3 * A.level, glowW: 9 + 7 * A.bass, coreW: 1.6 + 0.6 * A.mid, coreA: 0.95 * f };
+        return { glowA: 0.22 + 0.3 * A.level, glowW: 9 + 7 * A.bass, coreW: 2.1 + 0.6 * A.mid, coreA: 0.95 * f };
       }
-      if (style === 'cuerda') return { glowA: 0.1 + 0.18 * A.level, glowW: 5 + 4 * A.bass, coreW: 1.1, coreA: 0.9 };
-      if (style === 'pulso') return { glowA: 0.16 + 0.24 * A.level, glowW: 6 + 5 * A.bass, coreW: 1.4 + 0.4 * A.mid, coreA: 0.92 };
-      if (style === 'senal') return { glowA: 0.14 + 0.24 * A.level, glowW: 6 + 5 * A.bass, coreW: 1.2, coreA: 0.85 };
-      if (style === 'punteada') return { glowA: 0.12 + 0.22 * A.level, glowW: 7 + 6 * A.bass, coreW: 2.2 + 0.8 * A.mid, coreA: 0.82 };
-      return { glowA: 0.12 + 0.22 * A.level, glowW: 7 + 6 * A.bass, coreW: 1.3 + 0.6 * A.mid, coreA: 0.82 };
+      if (style === 'cuerda') return { glowA: 0.1 + 0.18 * A.level, glowW: 5 + 4 * A.bass, coreW: 1.6, coreA: 0.9 };
+      if (style === 'pulso') return { glowA: 0.16 + 0.24 * A.level, glowW: 6 + 5 * A.bass, coreW: 1.9 + 0.4 * A.mid, coreA: 0.92 };
+      if (style === 'senal') return { glowA: 0.14 + 0.24 * A.level, glowW: 6 + 5 * A.bass, coreW: 1.7, coreA: 0.85 };
+      if (style === 'punteada') return { glowA: 0.12 + 0.22 * A.level, glowW: 7 + 6 * A.bass, coreW: 2.7 + 0.8 * A.mid, coreA: 0.82 };
+      return { glowA: 0.12 + 0.22 * A.level, glowW: 7 + 6 * A.bass, coreW: 1.8 + 0.6 * A.mid, coreA: 0.82 };
     }
 
     // Añade al path actual el trozo [0, prog] de la polilínea; devuelve la punta.
@@ -861,7 +861,7 @@
           this.trace(shifted, e);
         }
         ctx.strokeStyle = `rgba(${this.accent},${0.45 * alpha})`;
-        ctx.lineWidth = 0.8;
+        ctx.lineWidth = 1.2;
         ctx.stroke();
       }
 
@@ -874,7 +874,7 @@
         }
         ctx.setLineDash([5, 6]);
         ctx.strokeStyle = `rgba(${this.accent},${0.7 * alpha})`;
-        ctx.lineWidth = 1;
+        ctx.lineWidth = 1.5;
         ctx.stroke();
         ctx.setLineDash([]);
       }
@@ -890,7 +890,7 @@
             ctx.lineTo(pa.x + (pb.x - pa.x) * easeOut(q), pa.y + (pb.y - pa.y) * easeOut(q));
           }
           ctx.strokeStyle = `rgba(255,255,255,${0.38 * alpha})`;
-          ctx.lineWidth = 1;
+          ctx.lineWidth = 1.5;
           ctx.stroke();
         }
       }
@@ -1085,7 +1085,7 @@
           }), e);
         }
         ctx.strokeStyle = `rgba(${this.accent},${0.45 * a})`;
-        ctx.lineWidth = 0.8;
+        ctx.lineWidth = 1.2;
         ctx.stroke();
       }
       for (const h of tips) {
