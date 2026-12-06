@@ -27,6 +27,10 @@
   //  cuerda   cuerda de guitarra tensada: se "pulsa" al llegar cada palabra y vibra
   //  senal    onda de osciloscopio que recorre el trazo, más alta con más volumen
   const STYLES = ['fluida', 'arcos', 'estelar', 'punteada', 'hilo', 'electrica', 'cuerda', 'senal'];
+  // Estos tres van sobre un zigzag de ángulos rectos (un tramo horizontal y
+  // otro en diagonal) con las palabras alternando arriba y abajo, para que
+  // cada salto entre palabras se note; su efecto solo ondula los tramos.
+  const ANGULAR = new Set(['electrica', 'cuerda', 'senal']);
 
   function rngFrom(seed) {
     let a = seed >>> 0;
@@ -250,7 +254,8 @@
           prevStyle = stanzaStyle = style;
           // Forma: el estilo estelar siempre como constelación real; los
           // demás, una de cada dos estrofas aprox. (también fija por estribillo).
-          stanzaShape = style === 'estelar' || hash(text + '#forma') % 2 === 0 ? 'cielo' : 'onda';
+          stanzaShape = ANGULAR.has(style) ? 'onda'
+            : style === 'estelar' || hash(text + '#forma') % 2 === 0 ? 'cielo' : 'onda';
           openers.add(text);
           opener = text;
           startNew = false;
@@ -309,8 +314,8 @@
       let sign = rng() < 0.5 ? 1 : -1;
       const pts = shape === 'cielo' && n > 2 ? this.skyPoints(toks, rng, size, cy, amp) : toks.map((tk, k) => {
         sign = -sign;
-        let y = style === 'estelar'
-          ? cy + sign * amp * (0.25 + rng() * 0.6)
+        let y = style === 'estelar' || ANGULAR.has(style)
+          ? cy + sign * amp * (ANGULAR.has(style) ? 0.4 + rng() * 0.5 : 0.25 + rng() * 0.6)
           : cy + Math.sin(wavePhase + k * waveFreq) * amp * (style === 'arcos' ? 0.55 : 0.75) + (rng() - 0.5) * amp * 0.35;
         if (tk.bg) y = clamp(y + (y < cy ? -1 : 1) * amp * 0.55, cy - amp * 1.35, cy + amp * 1.35);
         return {
@@ -354,7 +359,7 @@
         };
       });
 
-      const layout = { items, pts, size, start, end, sung, still, style, shape, links: shape === 'cielo' ? this.skyLinks(pts, size) : [] };
+      const layout = { seed: hash(this.key + '|' + i), items, pts, size, start, end, sung, still, style, shape, links: shape === 'cielo' ? this.skyLinks(pts, size) : [] };
       this.cache.set(i, layout);
       return layout;
     }
@@ -421,8 +426,9 @@
     // Tramo k (de la estrella k-1 a la k). Los medios de la música hacen que
     // la línea vibre como una cuerda.
     // `age`: segundos desde que el trazo llegó a la estrella k (para la cuerda).
-    samples(live, k, style, now, age = 9) {
+    samples(live, k, style, now, age = 9, seed = 0) {
       const a = live[k - 1], b = live[k];
+      if (ANGULAR.has(style)) return this.angularSamples(a, b, k, style, now, age, seed);
       let c1, c2;
       if (style === 'estelar' || style === 'electrica' || style === 'cuerda') {
         c1 = { x: a.x + (b.x - a.x) / 3, y: a.y + (b.y - a.y) / 3 };
@@ -483,7 +489,7 @@
       const tick = Math.floor(now / 90);
       ctx.beginPath();
       segs.forEach((seg, i) => {
-        if (seg.e < 1) return;
+        if (seg.e < 1 || !seg.fresh) return;
         const r = rngFrom(hash(this.key + '~' + i + '~' + tick));
         if (r() > 0.35 + 0.4 * this.audio.level) return;
         const p = seg.pts[1 + Math.floor(r() * (seg.pts.length - 2))];
@@ -500,6 +506,62 @@
       ctx.strokeStyle = `rgba(255,255,255,${0.7 * alpha})`;
       ctx.lineWidth = 0.9;
       ctx.stroke();
+    }
+
+    // Nodo de palabra para los estilos angulares: un rombo pequeño que marca
+    // dónde termina un tramo y empieza el siguiente.
+    node(x, y, alpha) {
+      const { ctx } = this;
+      const r = 4.5;
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Zigzag de ángulo recto entre dos estrellas: a → codo → b. El codo cae
+    // en horizontal desde a o hasta b (según la semilla), y el efecto de cada
+    // estilo solo desplaza el interior de cada tramo: las esquinas (la
+    // estrella y el codo) quedan nítidas y cada salto de palabra se ve.
+    angularSamples(a, b, k, style, now, age, seed) {
+      const A = this.audio;
+      const r = rngFrom(seed * 31 + k * 7919);
+      const f = 0.35 + r() * 0.3;
+      const flatFirst = r() < 0.55;
+      const e = flatFirst ? { x: a.x + (b.x - a.x) * f, y: a.y } : { x: b.x - (b.x - a.x) * f, y: b.y };
+      const zap = style === 'electrica' ? rngFrom(hash(this.key + ':' + k + ':' + Math.floor(now / 70))) : null;
+      // El efecto solo vive en el tramo que acaba de llegar a su palabra y se
+      // apaga en ~1,5 s: los tramos ya cantados quedan como un zigzag limpio,
+      // y el rayo / la cuerda / la onda marcan el salto a cada palabra.
+      const fresh = Math.exp(-Math.max(0, age) * 2);
+      const pluck = Math.exp(-Math.max(0, age) * 2.4);
+      const out = [];
+      [[a, e], [e, b]].forEach(([p, q], leg) => {
+        const dx = q.x - p.x, dy = q.y - p.y, len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len, ny = dx / len;
+        const N = style === 'senal' ? Math.max(8, Math.round(len / 5)) : style === 'electrica' ? Math.max(4, Math.round(len / 14)) : 14;
+        for (let s = leg === 0 ? 0 : 1; s <= N; s++) {
+          const u = s / N;
+          const env = Math.sin(Math.PI * u); // 0 en las esquinas
+          let d = 0;
+          if (fresh < 0.02) {
+            d = 0;
+          } else if (style === 'cuerda') {
+            d = env * Math.sin(now * 0.034 + k + leg) * (9 * pluck + 2 * A.mid * fresh)
+              + Math.sin(2 * Math.PI * u) * Math.sin(now * 0.051 + k * 2 + leg) * (3.5 * pluck);
+          } else if (style === 'electrica') {
+            if (s > 0 && s < N) d = (zap() - 0.5) * Math.min(len * 0.22, 20) * (0.7 + 0.8 * A.level) * fresh;
+          } else if (style === 'senal') {
+            d = env * Math.sin((u * len) / 8 - now * 0.014) * (3 + 6 * A.level) * fresh;
+          }
+          out.push({ x: p.x + dx * u + nx * d, y: p.y + dy * u + ny * d });
+        }
+      });
+      return out;
     }
 
     // Brillo y grosor del trazo según el estilo (la eléctrica parpadea).
@@ -644,7 +706,8 @@
       for (let k = 1; k < L.items.length; k++) {
         const prog = L.still ? 1 : clamp((since(k) + DRAW) / DRAW);
         if (prog <= 0) continue;
-        const seg = { pts: this.samples(live, k, L.style, now, L.still ? 9 : since(k)), e: easeInOut(prog) };
+        const age = L.still ? 9 : since(k);
+        const seg = { pts: this.samples(live, k, L.style, now, age, L.seed), e: easeInOut(prog), fresh: age < 1.2 };
         (L.items[k].bg || L.items[k - 1].bg ? echo : main).push(seg);
         if (prog < 1) heads.push(seg);
       }
@@ -758,6 +821,7 @@
 
         if (!isCur) {
           this.smallStar(p.x, p.y, L.pts[k].ph, a, it.bg ? 0.8 : 1, now, it.bg);
+          if (ANGULAR.has(L.style)) this.node(p.x, p.y, a);
         }
 
         const size = (it.bg ? L.size * 0.82 : L.size) * (isCur ? 1.2 : 1);
@@ -876,10 +940,11 @@
       const tips = [], drawn = [];
       for (let k = 1; k < live.length; k++) {
         const prog = clamp((now - I.stars[k].t) / (DRAW * 1000));
-        const pts = this.samples(live, k, I.style, now, (now - I.stars[k].t) / 1000);
+        const age = (now - I.stars[k].t) / 1000;
+        const pts = this.samples(live, k, I.style, now, age, hash(this.key + '#i' + this.instCount));
         const e = easeInOut(prog);
         const h = this.trace(pts, e);
-        drawn.push({ pts, e });
+        drawn.push({ pts, e, fresh: age < 1.2 });
         if (prog < 1) tips.push(h);
       }
       const look = this.strokeLook(I.style, now);
@@ -917,6 +982,7 @@
         const born = clamp((now - st.t) / 350);
         if (k === lastK && !I.fadeAt) return;
         this.smallStar(p.x, p.y, st.ph, a * born, st.s, now, false);
+        if (ANGULAR.has(I.style)) this.node(p.x, p.y, a * born);
       });
       if (!I.fadeAt) {
         const p = live[lastK], st = I.stars[lastK];
