@@ -77,6 +77,7 @@
 
   const $ = (id) => document.getElementById(id);
   const sky = new window.Constellation($('sky'), $('dust'));
+  sky.onDensity = () => { if (bgImg) showBackground(bgImg); };
 
   // ---------- Letra en lista abajo (estilo Spotify) ----------
   // Los versos van en una columna; el actual en blanco y los demás
@@ -348,8 +349,10 @@
     sky.setAccent(accentFrom(cg, cur.width, cur.height));
     setEdgeColors(cg, cur.width, cur.height);
 
-    // ...y ampliar de dos en dos hasta ~512 px, que suaviza los bordes.
-    while (cur.width < 512) {
+    // ...y ampliar de dos en dos hasta un tamaño acorde a la pantalla (entre
+    // 512 y 1600 px), que suaviza los bordes también en pantallas grandes.
+    const target = Math.max(512, Math.min(1600, (innerWidth * (window.devicePixelRatio || 1)) / 2));
+    while (cur.width < target) {
       const next = document.createElement('canvas');
       next.width = cur.width * 2;
       next.height = cur.height * 2;

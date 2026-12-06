@@ -92,19 +92,20 @@
       this.setAccent(null);
       this.resize();
       addEventListener('resize', () => this.resize());
+      this.watchDensity();
     }
 
     // ---------- Brillos pre-renderizados ----------
     makeSprite(rgb) {
       const c = document.createElement('canvas');
-      c.width = c.height = 64;
+      c.width = c.height = 160;
       const g = c.getContext('2d');
-      const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      const gr = g.createRadialGradient(80, 80, 0, 80, 80, 80);
       gr.addColorStop(0, `rgba(${rgb},0.6)`);
       gr.addColorStop(0.35, `rgba(${rgb},0.18)`);
       gr.addColorStop(1, `rgba(${rgb},0)`);
       g.fillStyle = gr;
-      g.fillRect(0, 0, 64, 64);
+      g.fillRect(0, 0, 160, 160);
       return c;
     }
 
@@ -122,8 +123,22 @@
       ctx.globalAlpha = 1;
     }
 
-    // 'high' | 'low'. En 'low' se dibuja a menos resolución y se quitan los
-    // efectos más caros (lo decide main.js si el equipo no llega a ~40 fps).
+    // Si la ventana pasa a otro monitor con distinta densidad, o cambia el
+    // escalado del sistema, devicePixelRatio cambia sin que siempre haya un
+    // evento "resize": se vigila con una media query y se reajusta solo.
+    watchDensity() {
+      const mq = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+      const onChange = () => {
+        this.resize();
+        if (this.onDensity) this.onDensity();
+        this.watchDensity();
+      };
+      if (mq.addEventListener) mq.addEventListener('change', onChange, { once: true });
+      else mq.addListener(onChange);
+    }
+
+    // 'high' | 'low'. En 'low' se quitan los efectos más caros, pero se
+    // mantiene la resolución (lo decide main.js si no llega a ~40 fps).
     // Con la letra en lista abajo, la constelación sube y se aplana un poco.
     setCompact(on) {
       // La letra ocupa una franja centrada abajo; la constelación, el espacio
@@ -145,15 +160,17 @@
     resize() {
       this.w = innerWidth;
       this.h = innerHeight;
-      // Resolución del lienzo: la de la pantalla real (hasta 2x en pantallas
-      // HiDPI, p. ej. Windows con escalado al 125–150 %), con un tope de ~8,3
-      // millones de píxeles (una 4K). Antes el tope era 1440p y en monitores
-      // grandes o escalados todo se veía borroso.
-      let dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const maxPx = 8.3e6;
+      // Resolución variable: la densidad real de la pantalla en la que está la
+      // ventana (devicePixelRatio: 1 en un monitor normal, 1,25–1,5 con el
+      // escalado de Windows, 2 o más en pantallas HiDPI), sin topes fijos. Solo
+      // si la pantalla supera ~12 millones de píxeles (más que una 5K) se
+      // limita, para no agotar la memoria de la gráfica. La calidad baja ya no
+      // reduce la resolución: quita efectos, que es lo que no se ve pixelado.
+      let dpr = window.devicePixelRatio || 1;
+      const maxPx = 12e6;
       if (this.w * this.h * dpr * dpr > maxPx) dpr = Math.sqrt(maxPx / (this.w * this.h));
-      if (this.quality === 'low') dpr *= 0.8;
-      dpr = Math.max(0.75, dpr);
+      dpr = Math.max(1, dpr);
+      this.dpr = dpr;
       this.c.width = Math.round(this.w * dpr);
       this.c.height = Math.round(this.h * dpr);
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
