@@ -16,10 +16,11 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 - Constelaciones "de verdad": en algunas estrofas las estrellas se reparten por el cielo, el trazo
   puede volver atrás y cruzarse, y al terminar el verso aparecen uniones extra que cierran la
   figura.
-- Tres estilos de trazo nuevos (ocho en total): **eléctrica**, un rayo que chisporrotea y lanza
-  ramitas, más nervioso con más volumen; **cuerda**, como una cuerda de guitarra que se pulsa al
-  llegar cada palabra y vibra hasta calmarse; y **señal**, una onda de osciloscopio que recorre el
-  trazo y crece con la música.
+- Tres estilos de trazo nuevos (ocho en total) sobre un zigzag de ángulos rectos con un rombo en
+  cada palabra, para que cada salto se vea. El efecto solo aparece en el tramo que acaba de llegar
+  a la palabra y luego se calma: **eléctrica** (cae un rayo que chisporrotea y lanza ramitas),
+  **cuerda** (el tramo se pulsa como una cuerda de guitarra y vibra hasta quedar recto) y **señal**
+  (una onda de osciloscopio recorre el tramo, más alta con más volumen).
 - Las estrellas ya cantadas titilan cada una a su ritmo, con un destello pequeño en cruz, sin
   competir con la estrella principal.
 - En cada golpe de la música los bordes de la pantalla se iluminan de forma suave y difusa con el
