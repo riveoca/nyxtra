@@ -1,3 +1,12 @@
+/* Unbounded (SIL OFL 1.1, ver fonts/OFL-Unbounded.txt): letra de los modos
+   Vuelo y Palabra. Variable, del 200 al 900; incluye acentos y la ñ. */
+@font-face {
+  font-family: "Unbounded";
+  src: url("fonts/unbounded-latin-wght-normal.woff2") format("woff2");
+  font-weight: 200 900;
+  font-display: block;
+}
+
 :root {
   color-scheme: dark;
   --fg: #fff;

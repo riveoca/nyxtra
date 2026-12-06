@@ -7,6 +7,8 @@
 // solo se escalan, y los destellos grandes se hacen con CSS.
 (function () {
   const FONT = '"Inter", "Cantarell", "Noto Sans", system-ui, sans-serif';
+  // Letra gruesa, ancha y con carácter para los modos Vuelo y Palabra.
+  const DISPLAY = '"Unbounded", ' + FONT;
   const TAU = Math.PI * 2;
   const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
   const easeOut = (x) => 1 - Math.pow(1 - x, 3);
@@ -101,6 +103,11 @@
       this.resize();
       addEventListener('resize', () => this.resize());
       this.watchDensity();
+      // Las medidas de las palabras dependen de la tipografía: al terminar de
+      // cargar Unbounded, se recalcula la composición.
+      if (document.fonts && document.fonts.load) {
+        document.fonts.load(`900 40px "Unbounded"`).then(() => this.cache.clear(), () => {});
+      }
     }
 
     // ---------- Brillos pre-renderizados ----------
@@ -1018,7 +1025,7 @@
     // desenfoque de movimiento, sin filtros (que en Linux son caros). Al
     // llegar el verso siguiente, las palabras siguen de largo hacia la cámara.
     flightFont(size, bg) {
-      return `${bg ? 'italic 700' : 800} ${size}px ${FONT}`;
+      return `${bg ? 600 : 800} ${size}px ${DISPLAY}`;
     }
 
     flightLayout(L) {
@@ -1159,25 +1166,32 @@
       if (L.single[k]) return L.single[k];
       const { w: W, h: H, ctx } = this;
       const it = L.items[k];
-      let size = Math.min(W * 0.17, H * 0.3);
-      if (it.bg) size *= 0.75;
+      let size = Math.min(W * 0.2, H * 0.36);
+      if (it.bg) size *= 0.72;
       ctx.font = this.singleFont(size, it.bg);
-      const wd = ctx.measureText(it.word).width;
-      if (wd > W * 0.86) size *= (W * 0.86) / wd;
+      let wd = ctx.measureText(it.word).width;
+      if (wd > W * 0.92) { size *= (W * 0.92) / wd; wd = W * 0.92; }
       const rng = rngFrom((L.seed ^ 0x9e37) + k * 7919);
-      const ang = rng() * TAU;
       const cy = H * this.cyFrac;
+      // Destino dentro de un área central, no siempre en el centro exacto:
+      // se aparta a un lado u otro lo que le deja su ancho.
+      const roomX = Math.max(0, (W * 0.94 - wd) / 2);
+      const tx = W / 2 + (rng() * 2 - 1) * Math.min(W * 0.17, roomX);
+      const roomY = Math.max(0, H * 0.13 * this.ampScale - size * 0.1);
+      const ty = cy + (rng() * 2 - 1) * roomY;
+      const ang = rng() * TAU;
       L.single[k] = {
         size,
-        x: W / 2, y: cy,
-        ox: W / 2 + Math.cos(ang) * W * 0.22,
-        oy: cy + Math.sin(ang) * H * 0.18,
+        x: tx, y: ty,
+        // Sale del lado contrario, para cruzar la pantalla.
+        ox: W / 2 - (tx - W / 2) * 0.8 + Math.cos(ang) * W * 0.16,
+        oy: cy - (ty - cy) * 0.8 + Math.sin(ang) * H * 0.14,
       };
       return L.single[k];
     }
 
     singleFont(size, bg) {
-      return `${bg ? 'italic ' : ''}900 ${size}px ${FONT}`;
+      return `${bg ? 700 : 900} ${size}px ${DISPLAY}`;
     }
 
     drawSingle(L, t, alpha, now, exit) {
@@ -1205,13 +1219,36 @@
       ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const word = (it, x, y, s, a) => {
+      // Volumen: debajo de la cara de la palabra, unas capas oscuras del color
+      // del fondo desplazadas hacia abajo forman el canto (como letras
+      // recortadas en grueso); la cara lleva un degradado de blanco a un tono
+      // claro del acento. Las copias de la estela van planas.
+      const [ar, ag, ab] = this.accent.split(',').map(Number);
+      const side = `rgb(${Math.round(ar * 0.32)},${Math.round(ag * 0.3)},${Math.round(ab * 0.38)})`;
+      const word = (it, x, y, s, a, size, deep) => {
         if (a <= 0.01 || s <= 0.02) return;
         ctx.save();
         ctx.translate(x, y);
         ctx.scale(s, s);
         ctx.globalAlpha = Math.min(1, a);
-        ctx.fillStyle = it.bg ? `rgb(${this.accent})` : '#fff';
+        if (deep) {
+          const steps = this.quality === 'low' ? 4 : 9;
+          const ex = size * 0.0045, ey = size * 0.008;
+          ctx.fillStyle = side;
+          for (let i = steps; i >= 1; i--) ctx.fillText(it.word, ex * i, ey * i);
+          const g = ctx.createLinearGradient(0, -size * 0.45, 0, size * 0.45);
+          if (it.bg) {
+            g.addColorStop(0, `rgb(${Math.min(255, ar + 60)},${Math.min(255, ag + 60)},${Math.min(255, ab + 60)})`);
+            g.addColorStop(1, `rgb(${ar},${ag},${ab})`);
+          } else {
+            g.addColorStop(0, '#ffffff');
+            g.addColorStop(0.55, '#fbf9ff');
+            g.addColorStop(1, `rgb(${Math.round(255 * 0.55 + ar * 0.45)},${Math.round(255 * 0.55 + ag * 0.45)},${Math.round(255 * 0.55 + ab * 0.45)})`);
+          }
+          ctx.fillStyle = g;
+        } else {
+          ctx.fillStyle = it.bg ? `rgb(${this.accent})` : '#fff';
+        }
         ctx.fillText(it.word, 0, 0);
         ctx.restore();
       };
@@ -1239,11 +1276,11 @@
             const back = j * 0.06;
             const g = e > 0 ? place(P, u, Math.max(0, e - back)) : place(P, u - back, 0);
             if (Math.hypot(g.x - here.x, g.y - here.y) + Math.abs(g.s - here.s) * P.size < 0.6) continue;
-            word(it, g.x, g.y, g.s, a * 0.38 * (1 - j / (ghosts + 1)));
+            word(it, g.x, g.y, g.s, a * 0.38 * (1 - j / (ghosts + 1)), P.size, false);
           }
         }
         if (e === 0 && this.quality !== 'low') this.glow(here.x, here.y, P.size * 1.2 * here.s, 0.3 * a);
-        word(it, here.x, here.y, here.s, a);
+        word(it, here.x, here.y, here.s, a, P.size, true);
         if (e === 0) this.starPos = { x: here.x, y: here.y };
       }
       ctx.restore();
