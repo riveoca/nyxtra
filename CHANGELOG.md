@@ -11,6 +11,9 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 - El modo ambiente tardaba unos 3 s en aparecer y daba un tirón al hacerlo: la ventana oculta
   esperaba un fotograma que nunca llegaba (una ventana oculta no anima). Ahora aparece al momento.
+- En monitores grandes o con escalado de Windows (125–150 %) la animación se veía borrosa: el
+  lienzo se dibujaba como mucho a 1440p y se estiraba. Ahora usa la resolución real de la pantalla
+  (hasta 2× y hasta 4K).
 - Menos tirones sueltos durante la animación: los puntos de cada trazo se reutilizan entre
   fotogramas en vez de crear cientos de objetos nuevos que el motor web tenía que ir limpiando.
 
