@@ -16,6 +16,10 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 - Constelaciones "de verdad": en algunas estrofas las estrellas se reparten por el cielo, el trazo
   puede volver atrás y cruzarse, y al terminar el verso aparecen uniones extra que cierran la
   figura.
+- Las estrellas ya cantadas titilan cada una a su ritmo, con un destello pequeño en cruz, sin
+  competir con la estrella principal.
+- En cada golpe de la música los bordes de la pantalla se iluminan de forma suave y difusa con el
+  color que tiene el fondo en cada esquina y lado.
 
 ### Corregido
 

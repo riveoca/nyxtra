@@ -34,6 +34,8 @@ cualquier reproductor que publique lo que suena en el sistema.
   repite siempre el suyo.
 - **Letra en lista:** en la mitad inferior, al estilo de Spotify, con el verso actual resaltado y
   el resto desvanecido.
+- **Estrellas que titilan** y **bordes de la pantalla** que se iluminan en cada golpe con los
+  colores del fondo.
 - **Constelaciones de verdad:** en algunas estrofas las estrellas se reparten por el cielo y las
   líneas pueden cruzarse y cerrar figuras.
 - **Coros:** lo que va entre paréntesis se dibuja como un eco, en cursiva y con línea discontinua.

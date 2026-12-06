@@ -34,6 +34,7 @@ and any player that publishes what is playing to the system.
   same one.
 - **Lyrics list:** in the bottom half, Spotify style, with the current line highlighted and the
   rest faded out.
+- **Twinkling stars** and **screen edges** that light up on every beat with the background colors.
 - **Real constellations:** in some stanzas the stars spread across the sky and the lines can cross
   and close shapes.
 - **Backing vocals:** words in parentheses are drawn as an echo, in italics with a dashed line.
