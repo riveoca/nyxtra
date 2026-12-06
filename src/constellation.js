@@ -94,6 +94,9 @@
       // 'constelacion' (las palabras como estrellas unidas por un trazo) o
       // 'vuelo' (las palabras llegan desde el fondo, con estela de movimiento).
       this.mode = 'constelacion';
+      // Tipografía del modo Palabra: 'marcador' (Permanent Marker) o
+      // 'grotesca' (Inter Tight Black). Las dos van con textura de tinta.
+      this.wordFont = 'marcador';
       this.warp = Array.from({ length: 110 }, (_, k) => {
         const r = rngFrom(900 + k);
         return { ang: r() * TAU, z: 0.05 + r() * 0.95, w: 0.5 + r() * 1.1 };
@@ -106,7 +109,11 @@
       // Las medidas de las palabras dependen de la tipografía: al terminar de
       // cargar Unbounded, se recalcula la composición.
       if (document.fonts && document.fonts.load) {
-        document.fonts.load(`900 40px "Unbounded"`).then(() => this.cache.clear(), () => {});
+        Promise.all([
+          document.fonts.load(`900 40px "Unbounded"`),
+          document.fonts.load(`400 40px "Permanent Marker"`),
+          document.fonts.load(`900 40px "Inter Tight"`),
+        ]).then(() => this.cache.clear(), () => {});
       }
     }
 
@@ -173,6 +180,13 @@
       this.cache.clear();
       this.inst = null;
       this.bursts = [];
+    }
+
+    setWordFont(f) {
+      f = f === 'grotesca' ? 'grotesca' : 'marcador';
+      if (f === this.wordFont) return;
+      this.wordFont = f;
+      this.cache.clear();
     }
 
     setQuality(q) {
@@ -1169,8 +1183,9 @@
       let size = Math.min(W * 0.2, H * 0.36);
       if (it.bg) size *= 0.72;
       ctx.font = this.singleFont(size, it.bg);
-      let wd = ctx.measureText(it.word).width;
-      if (wd > W * 0.92) { size *= (W * 0.92) / wd; wd = W * 0.92; }
+      // El trazo del marcador se sale de la caja de cada letra: margen extra.
+      let wd = ctx.measureText(it.word.toLocaleUpperCase('es')).width * (this.wordFont === 'marcador' ? 1.18 : 1.06);
+      if (wd > W * 0.88) { size *= (W * 0.88) / wd; wd = W * 0.88; }
       const rng = rngFrom((L.seed ^ 0x9e37) + k * 7919);
       const cy = H * this.cyFrac;
       // Destino dentro de un área central, no siempre en el centro exacto:
@@ -1191,7 +1206,111 @@
     }
 
     singleFont(size, bg) {
-      return `${bg ? 700 : 900} ${size}px ${DISPLAY}`;
+      return this.wordFont === 'grotesca'
+        ? `${bg ? 'italic ' : ''}900 ${size}px "Inter Tight", ${FONT}`
+        : `400 ${size}px "Permanent Marker", ${FONT}`;
+    }
+
+    // Textura de tinta: rayas de brocha seca casi horizontales, motas y unas
+    // manchas suaves. Se usa como "goma": donde hay textura, la tinta falta.
+    // Se genera una vez (512 px, se repite como patrón).
+    inkTexture() {
+      if (this._ink) return this._ink;
+      const c = document.createElement('canvas');
+      c.width = c.height = 512;
+      const g = c.getContext('2d');
+      const rng = rngFrom(4242);
+      g.lineCap = 'round';
+      g.strokeStyle = '#000';
+      // Rayas: el pincel se queda sin tinta a lo largo del trazo.
+      for (let i = 0; i < 65; i++) {
+        const x = rng() * 512, y = rng() * 512, len = 30 + rng() * 260;
+        const ang = (rng() - 0.5) * 0.16;
+        g.globalAlpha = 0.35 + rng() * 0.65;
+        g.lineWidth = 0.5 + Math.pow(rng(), 2.5) * 2.6;
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+        g.stroke();
+        // Repetir del otro lado para que el patrón empalme sin cortes.
+        if (x + len > 512) {
+          g.beginPath();
+          g.moveTo(x - 512, y);
+          g.lineTo(x - 512 + Math.cos(ang) * len, y + Math.sin(ang) * len);
+          g.stroke();
+        }
+      }
+      // Motas: poros del papel donde no llegó la tinta.
+      g.fillStyle = '#000';
+      for (let i = 0; i < 450; i++) {
+        g.globalAlpha = 0.5 + rng() * 0.5;
+        g.beginPath();
+        g.arc(rng() * 512, rng() * 512, 0.4 + Math.pow(rng(), 3) * 2.6, 0, TAU);
+        g.fill();
+      }
+      // Zonas más gastadas, suaves.
+      for (let i = 0; i < 9; i++) {
+        const x = rng() * 512, y = rng() * 512, r = 30 + rng() * 60;
+        const gr = g.createRadialGradient(x, y, 0, x, y, r);
+        gr.addColorStop(0, 'rgba(0,0,0,0.35)');
+        gr.addColorStop(1, 'rgba(0,0,0,0)');
+        g.globalAlpha = 1;
+        g.fillStyle = gr;
+        g.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+      this._ink = c;
+      return c;
+    }
+
+    // La palabra ya pintada con su canto y su textura de tinta, en un canvas
+    // propio: se hace una sola vez y en cada fotograma solo se escala.
+    wordSprite(L, k, P) {
+      if (P.sprite && P.spriteDpr === this.dpr && P.spriteAcc === this.accent) return P.sprite;
+      const it = L.items[k];
+      const dpr = this.dpr || 1;
+      const text = it.word.toLocaleUpperCase('es');
+      const tmp = this.ctx;
+      tmp.font = this.singleFont(P.size, it.bg);
+      const tw = tmp.measureText(text).width;
+      const padX = P.size * 0.25, padY = P.size * 0.35;
+      const w = tw + padX * 2, h = P.size * 1.25 + padY * 2;
+      const c = document.createElement('canvas');
+      c.width = Math.ceil(w * dpr);
+      c.height = Math.ceil(h * dpr);
+      const g = c.getContext('2d');
+      g.scale(dpr, dpr);
+      g.font = this.singleFont(P.size, it.bg);
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      const cx = w / 2, cy = h / 2;
+      // Sombra dura (canto) del color del fondo, como tinta impresa encima.
+      const [ar, ag, ab] = this.accent.split(',').map(Number);
+      g.fillStyle = `rgb(${Math.round(ar * 0.3)},${Math.round(ag * 0.28)},${Math.round(ab * 0.36)})`;
+      const steps = 6, ex = P.size * 0.006, ey = P.size * 0.009;
+      for (let i = steps; i >= 1; i--) g.fillText(text, cx + ex * i, cy + ey * i);
+      g.fillStyle = it.bg ? `rgb(${this.accent})` : '#fff';
+      g.fillText(text, cx, cy);
+      // Tinta con huecos: la textura borra parte del trazo. Cada palabra
+      // la toma desde otro punto y con otro giro, así ninguna se repite.
+      const rng = rngFrom((L.seed ^ 0x1234) + k * 104729);
+      const pat = g.createPattern(this.inkTexture(), 'repeat');
+      const sc = P.size / 210;
+      if (pat.setTransform && window.DOMMatrix) {
+        pat.setTransform(new DOMMatrix()
+          .translateSelf(rng() * 512, rng() * 512)
+          .rotateSelf((rng() - 0.5) * 14)
+          .scaleSelf(sc * (0.85 + rng() * 0.4), sc * (0.85 + rng() * 0.4)));
+      }
+      g.globalCompositeOperation = 'destination-out';
+      g.globalAlpha = 0.6;
+      g.fillStyle = pat;
+      g.fillRect(0, 0, w, h);
+      P.sprite = c;
+      P.spriteDpr = this.dpr;
+      P.spriteAcc = this.accent;
+      P.sw = w;
+      P.sh = h;
+      return c;
     }
 
     drawSingle(L, t, alpha, now, exit) {
@@ -1219,38 +1338,12 @@
       ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      // Volumen: debajo de la cara de la palabra, unas capas oscuras del color
-      // del fondo desplazadas hacia abajo forman el canto (como letras
-      // recortadas en grueso); la cara lleva un degradado de blanco a un tono
-      // claro del acento. Las copias de la estela van planas.
-      const [ar, ag, ab] = this.accent.split(',').map(Number);
-      const side = `rgb(${Math.round(ar * 0.32)},${Math.round(ag * 0.3)},${Math.round(ab * 0.38)})`;
-      const word = (it, x, y, s, a, size, deep) => {
+      const word = (L, k, P, x, y, s, a) => {
         if (a <= 0.01 || s <= 0.02) return;
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.scale(s, s);
+        const spr = this.wordSprite(L, k, P);
         ctx.globalAlpha = Math.min(1, a);
-        if (deep) {
-          const steps = this.quality === 'low' ? 4 : 9;
-          const ex = size * 0.0045, ey = size * 0.008;
-          ctx.fillStyle = side;
-          for (let i = steps; i >= 1; i--) ctx.fillText(it.word, ex * i, ey * i);
-          const g = ctx.createLinearGradient(0, -size * 0.45, 0, size * 0.45);
-          if (it.bg) {
-            g.addColorStop(0, `rgb(${Math.min(255, ar + 60)},${Math.min(255, ag + 60)},${Math.min(255, ab + 60)})`);
-            g.addColorStop(1, `rgb(${ar},${ag},${ab})`);
-          } else {
-            g.addColorStop(0, '#ffffff');
-            g.addColorStop(0.55, '#fbf9ff');
-            g.addColorStop(1, `rgb(${Math.round(255 * 0.55 + ar * 0.45)},${Math.round(255 * 0.55 + ag * 0.45)},${Math.round(255 * 0.55 + ab * 0.45)})`);
-          }
-          ctx.fillStyle = g;
-        } else {
-          ctx.fillStyle = it.bg ? `rgb(${this.accent})` : '#fff';
-        }
-        ctx.fillText(it.word, 0, 0);
-        ctx.restore();
+        ctx.drawImage(spr, x - (P.sw * s) / 2, y - (P.sh * s) / 2, P.sw * s, P.sh * s);
+        ctx.globalAlpha = 1;
       };
 
       // Palabras en pantalla: la que llega y, si acaba de llegar otra, la
@@ -1263,7 +1356,6 @@
         if (k + 1 < n && !L.still) e = Math.max(e, clamp((t - begin(k + 1)) / OUT));
         if (e >= 1) continue;
         const P = this.singleWord(L, k);
-        ctx.font = this.singleFont(P.size, it.bg);
         const a = alpha * clamp(u * 2.5) * (it.bg ? 0.7 : 1) * Math.pow(1 - e, 3);
         const here = place(P, L.still ? 1 : u, e);
         if (u >= 1 && e === 0) {
@@ -1276,11 +1368,11 @@
             const back = j * 0.06;
             const g = e > 0 ? place(P, u, Math.max(0, e - back)) : place(P, u - back, 0);
             if (Math.hypot(g.x - here.x, g.y - here.y) + Math.abs(g.s - here.s) * P.size < 0.6) continue;
-            word(it, g.x, g.y, g.s, a * 0.38 * (1 - j / (ghosts + 1)), P.size, false);
+            word(L, k, P, g.x, g.y, g.s, a * 0.38 * (1 - j / (ghosts + 1)));
           }
         }
         if (e === 0 && this.quality !== 'low') this.glow(here.x, here.y, P.size * 1.2 * here.s, 0.3 * a);
-        word(it, here.x, here.y, here.s, a, P.size, true);
+        word(L, k, P, here.x, here.y, here.s, a);
         if (e === 0) this.starPos = { x: here.x, y: here.y };
       }
       ctx.restore();

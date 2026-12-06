@@ -73,6 +73,12 @@
           <option value="palabra">Palabra (una sola, enorme)</option>
         </select>
       </label>
+      <label class="row">Letra del modo Palabra
+        <select name="wordFont">
+          <option value="marcador">Marcador</option>
+          <option value="grotesca">Grotesca negra</option>
+        </select>
+      </label>
       <label class="row"><input type="checkbox" name="lyricsList"> Letra en lista abajo (estilo Spotify)</label>
       <label class="row">Adelantar <input type="number" name="offsetMs" min="-2000" max="2000" step="50"> ms</label>
       <p class="hint">Si las palabras salen tarde, sube el número; si salen antes de tiempo, bájalo.</p>
@@ -158,7 +164,16 @@
     try { return localStorage.getItem(MODE_KEY) || 'constelacion'; } catch { return 'constelacion'; }
   }
   sky.setMode(readMode());
-  addEventListener('storage', (e) => { if (e.key === MODE_KEY) sky.setMode(readMode()); });
+  const FONT_KEY = 'nyxtra.wordFont';
+  function readWordFont() {
+    if (DEMO && params.get('fuente')) return params.get('fuente');
+    try { return localStorage.getItem(FONT_KEY) || 'marcador'; } catch { return 'marcador'; }
+  }
+  sky.setWordFont(readWordFont());
+  addEventListener('storage', (e) => {
+    if (e.key === MODE_KEY) sky.setMode(readMode());
+    if (e.key === FONT_KEY) sky.setWordFont(readWordFont());
+  });
 
   // ---------- Estado de reproducción ----------
   let np = null;          // último estado recibido
@@ -711,6 +726,11 @@
     try { localStorage.setItem(MODE_KEY, form.mode.value); } catch {}
     sky.setMode(form.mode.value);
   };
+  form.wordFont.value = sky.wordFont;
+  form.wordFont.onchange = () => {
+    try { localStorage.setItem(FONT_KEY, form.wordFont.value); } catch {}
+    sky.setWordFont(form.wordFont.value);
+  };
   form.blur.value = readBlur();
   form.blur.onchange = () => {
     try { localStorage.setItem(BLUR_KEY, form.blur.value); } catch {}
@@ -735,7 +755,7 @@
   addEventListener('storage', (e) => { if (e.key === OFFSET_KEY) offsetMs = readOffset(); });
 
   form.onchange = (e) => {
-    if (DEMO || ['offsetMs', 'blur', 'lyricsList', 'mode'].includes(e.target.name)) return;
+    if (DEMO || ['offsetMs', 'blur', 'lyricsList', 'mode', 'wordFont'].includes(e.target.name)) return;
     TAURI.core.invoke('set_settings', {
       settings: {
         enabled: form.enabled.checked,
