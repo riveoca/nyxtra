@@ -7,7 +7,18 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Añadido
+
+- Modo instrumental: en canciones sin letra, y en las pausas largas entre versos (intros, solos,
+  finales), la constelación la escribe la música. Cada golpe añade una estrella y el trazo avanza
+  hasta ella; al completarse, se desvanece y empieza otra con el siguiente estilo.
+
 ### Corregido
+
+- Ya no aparece un instante una ventana negra con un recuadro blanco antes del modo ambiente: la
+  ventana se crea oculta y se muestra cuando ya está dibujada.
+- Windows: si el sistema falla al informar de la canción durante un momento, la constelación ya no
+  se reinicia (desaparecían el título y el ecualizador).
 
 - Windows: la interfaz iba muy lenta porque la portada (una imagen de cientos de KB) se reenviaba
   a la ventana 2,5 veces por segundo. Ahora se envía una sola vez por canción.
