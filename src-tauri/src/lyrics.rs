@@ -33,8 +33,24 @@ pub struct Lyrics {
     pub source: String,
 }
 
+/// En el YAML de LRCLIB una palabra como `no`, `true` o `2020` puede venir
+/// sin comillas y leerse como lógico o número; si se exigiera un String, la
+/// canción entera perdería los tiempos por palabra. Se acepta cualquier valor
+/// simple y se convierte a texto.
+fn any_text<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let v = serde_yaml::Value::deserialize(d)?;
+    Ok(match v {
+        serde_yaml::Value::String(s) => s,
+        serde_yaml::Value::Bool(b) => b.to_string(),
+        serde_yaml::Value::Number(n) => n.to_string(),
+        serde_yaml::Value::Null => String::new(),
+        other => serde_yaml::to_string(&other).unwrap_or_default().trim().to_string(),
+    })
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct WordLine {
+    #[serde(deserialize_with = "any_text", default)]
     pub text: String,
     pub start_ms: u64,
     #[serde(default)]
@@ -45,6 +61,7 @@ pub struct WordLine {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Word {
+    #[serde(deserialize_with = "any_text", default)]
     pub text: String,
     pub start_ms: u64,
 }
