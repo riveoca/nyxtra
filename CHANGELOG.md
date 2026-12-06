@@ -7,6 +7,11 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Corregido
+
+- La 1.2.0 no llegó a publicar instaladores: faltaba la librería de la bandeja del sistema para
+  generar el `.deb` en GitHub Actions. Esta versión trae lo mismo que la 1.2.0.
+
 ## [1.2.0] - 2026-12-05
 
 ### Añadido
