@@ -1,3 +1,5 @@
+<img src="docs/icono/nyxtra-1024.png" alt="Icono de Nyxtra" width="96" align="right">
+
 # Nyxtra
 
 **Español** · [English](README.en.md)

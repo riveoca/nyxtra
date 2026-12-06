@@ -7,6 +7,11 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Cambiado
+
+- Nuevo icono: la constelación sobre una nebulosa morada. En los tamaños pequeños (bandeja,
+  barra de tareas) se realza para que la constelación se siga viendo.
+
 ## [1.2.1] - 2026-12-05
 
 ### Corregido
