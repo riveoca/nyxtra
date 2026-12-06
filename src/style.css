@@ -66,6 +66,41 @@ body.low #bg .bgc, body.low #dust { animation: none; }
 
 #sky { position: fixed; inset: 0; width: 100%; height: 100%; }
 
+/* Letra en lista abajo, estilo Spotify: sin fondo; el verso actual en blanco
+   y los demás desvanecidos, con un degradado arriba y abajo. */
+#lyrics-list {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 92px;
+  height: 30vh;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 22%, #000 72%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 22%, #000 72%, transparent 100%);
+}
+#lyrics-track {
+  width: min(900px, 84vw);
+  margin: 0 auto;
+  transition: transform 0.6s cubic-bezier(0.22, 0.8, 0.3, 1);
+  will-change: transform;
+}
+.lyr {
+  margin: 0 0 0.42em;
+  font-size: clamp(20px, 2.5vw, 38px);
+  font-weight: 700;
+  line-height: 1.22;
+  color: #fff;
+  opacity: 0.3;
+  transform-origin: left center;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.35);
+  transition: opacity 0.45s ease, transform 0.45s ease;
+}
+.lyr.past { opacity: 0.2; }
+.lyr.next { opacity: 0.5; }
+.lyr.cur { opacity: 1; transform: scale(1.035); }
+body.list-off #lyrics-list { display: none; }
+
 /* Destello en cada golpe de la música (lo anima la tarjeta gráfica). */
 #flash {
   position: fixed;

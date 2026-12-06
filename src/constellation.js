@@ -76,6 +76,10 @@
       this.bursts = [];
       this.showEq = true;
       this.quality = 'high';
+      // Centro vertical y altura de la constelación (cambian si la letra en
+      // lista de abajo está activada, para dejarle sitio).
+      this.cyFrac = 0.57;
+      this.ampScale = 1;
       this.setAccent(null);
       this.resize();
       addEventListener('resize', () => this.resize());
@@ -111,6 +115,16 @@
 
     // 'high' | 'low'. En 'low' se dibuja a menos resolución y se quitan los
     // efectos más caros (lo decide main.js si el equipo no llega a ~40 fps).
+    // Con la letra en lista abajo, la constelación sube y se aplana un poco.
+    setCompact(on) {
+      const cy = on ? 0.42 : 0.57, amp = on ? 0.68 : 1;
+      if (cy === this.cyFrac && amp === this.ampScale) return;
+      this.cyFrac = cy;
+      this.ampScale = amp;
+      this.cache.clear();
+      this.inst = null;
+    }
+
     setQuality(q) {
       if (q === this.quality) return;
       this.quality = q;
@@ -244,8 +258,8 @@
       const span = Math.min(W * 0.82, Math.max(W * 0.3, n * size * 4.4));
       const x0 = (W - span) / 2;
       const step = n > 1 ? span / (n - 1) : 0;
-      const cy = H * 0.57;
-      const amp = Math.min(H * 0.16, 160);
+      const cy = H * this.cyFrac;
+      const amp = Math.min(H * 0.16, 160) * this.ampScale;
 
       // Puntos sobre una ola suave (cada verso con su ritmo). "Estelar" los
       // reparte más sueltos. Los coros se apartan hacia fuera, como un eco.
@@ -439,9 +453,9 @@
       if (exit > 0) {
         // Al irse, el verso sube un poco y se desvanece.
         const s = 1 + exit * 0.04;
-        ctx.translate(this.w / 2, this.h * 0.57 - exit * 30);
+        ctx.translate(this.w / 2, this.h * this.cyFrac - exit * 30);
         ctx.scale(s, s);
-        ctx.translate(-this.w / 2, -this.h * 0.57);
+        ctx.translate(-this.w / 2, -this.h * this.cyFrac);
       }
 
       // Trazos: los de la voz principal y, aparte, los que llevan a un coro.
@@ -593,7 +607,7 @@
     // ---------- Música ----------
     onBeat(now) {
       if (this.instActive) this.instAdd(now, this.audio.bass);
-      const p = this.starPos || { x: this.w / 2, y: this.h * 0.57 };
+      const p = this.starPos || { x: this.w / 2, y: this.h * this.cyFrac };
       const rng = rngFrom(Math.floor(now));
       this.bursts.push({
         at: now, x: p.x, y: p.y,
@@ -617,7 +631,7 @@
         fadeAt: 0,
         last: now,
         x: W * (0.16 + rng() * 0.14),
-        y: H * (0.45 + rng() * 0.25),
+        y: H * (this.cyFrac - 0.1 * this.ampScale + rng() * 0.2 * this.ampScale),
         ang: (rng() - 0.5) * 0.8,
         max: 12 + Math.floor(rng() * 6),
       };
@@ -630,8 +644,8 @@
       if (I.stars.length) {
         I.ang += (rng() - 0.5) * 1.3;
         // Cerca del borde, girar hacia el centro para no salirse.
-        const cx = W / 2, cy = H * 0.58;
-        const edge = Math.max(Math.abs(I.x - cx) / (W * 0.4), Math.abs(I.y - cy) / (H * 0.24));
+        const cx = W / 2, cy = H * this.cyFrac;
+        const edge = Math.max(Math.abs(I.x - cx) / (W * 0.4), Math.abs(I.y - cy) / (H * 0.24 * this.ampScale));
         if (edge > 0.75) {
           const toC = Math.atan2(cy - I.y, cx - I.x);
           const d = ((toC - I.ang + Math.PI) % TAU + TAU) % TAU - Math.PI;
@@ -808,7 +822,7 @@
       ctx.fillStyle = '#fff';
       ctx.textAlign = 'center';
       ctx.font = `300 13px ${FONT}`;
-      ctx.fillText(text, this.w / 2, this.h * 0.57 + Math.min(this.h * 0.16, 160) + 80);
+      ctx.fillText(text, this.w / 2, this.h * this.cyFrac + Math.min(this.h * 0.16, 160) * this.ampScale + 50);
       ctx.restore();
     }
 

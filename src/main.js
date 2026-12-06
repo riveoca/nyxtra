@@ -35,6 +35,7 @@
       </div>
     </footer>
     <div id="empty" hidden>Pon música en Spotify (o cualquier reproductor) y aparecerá aquí.</div>
+    <div id="lyrics-list" aria-hidden="true"><div id="lyrics-track"></div></div>
     <div id="flash"></div>
     <div id="tools" class="only-window">
       <div id="sync-adj" title="Ajustar la letra solo para esta canción" hidden>
@@ -63,6 +64,7 @@
         </select>
       </label>
       <h2 class="sep">Letra</h2>
+      <label class="row"><input type="checkbox" name="lyricsList"> Letra en lista abajo (estilo Spotify)</label>
       <label class="row">Adelantar <input type="number" name="offsetMs" min="-2000" max="2000" step="50"> ms</label>
       <p class="hint">Si las palabras salen tarde, sube el número; si salen antes de tiempo, bájalo.</p>
       <h2 class="sep">Nyxtra</h2>
@@ -73,6 +75,60 @@
 
   const $ = (id) => document.getElementById(id);
   const sky = new window.Constellation($('sky'), $('dust'));
+
+  // ---------- Letra en lista abajo (estilo Spotify) ----------
+  // Los versos van en una columna; el actual en blanco y los demás
+  // desvanecidos. La columna se desliza para dejar el actual a la vista.
+  const LIST_KEY = 'nyxtra.lyricsList';
+  function listEnabled() {
+    try { return localStorage.getItem(LIST_KEY) !== 'off'; } catch { return true; }
+  }
+  function applyListSetting() {
+    const on = listEnabled();
+    document.body.classList.toggle('list-off', !on);
+    sky.setCompact(on);
+  }
+  let listLines = [], listIndex = -2;
+  function renderList(lines) {
+    listLines = lines || [];
+    listIndex = -2;
+    const track = $('lyrics-track');
+    track.innerHTML = '';
+    for (const L of listLines) {
+      const d = document.createElement('div');
+      d.className = 'lyr';
+      d.textContent = L.text && L.text.trim() ? L.text : '♪';
+      track.appendChild(d);
+    }
+    track.style.transform = 'translateY(0)';
+  }
+  function updateList(t) {
+    if (!listLines.length || document.body.classList.contains('list-off')) return;
+    let i = -1;
+    for (let k = 0; k < listLines.length; k++) {
+      if (listLines[k].start <= t) i = k; else break;
+    }
+    if (i === listIndex) return;
+    listIndex = i;
+    const rows = $('lyrics-track').children;
+    for (let k = 0; k < rows.length; k++) {
+      rows[k].className = 'lyr' + (k < i ? ' past' : k === i ? ' cur' : k === i + 1 ? ' next' : '');
+    }
+    // Deja el verso actual a un tercio de la altura de la lista.
+    const box = $('lyrics-list');
+    const target = rows[Math.max(0, i)];
+    if (target) {
+      const y = target.offsetTop - box.clientHeight * 0.34;
+      $('lyrics-track').style.transform = `translateY(${-Math.max(0, y)}px)`;
+    }
+  }
+  // Cada vez que la constelación recibe letra (o cambia de canción), la lista también.
+  const _setLyrics = sky.setLyrics.bind(sky);
+  sky.setLyrics = (lines, note) => { _setLyrics(lines, note); renderList(sky.lines); };
+  const _setTrack = sky.setTrack.bind(sky);
+  sky.setTrack = (key, title) => { const changed = key !== sky.key; _setTrack(key, title); if (changed) renderList([]); };
+  applyListSetting();
+  addEventListener('storage', (e) => { if (e.key === LIST_KEY) applyListSetting(); });
 
   // ---------- Estado de reproducción ----------
   let np = null;          // último estado recibido
@@ -541,6 +597,7 @@
     const t = position();
     smoothAudio(now, Math.min(0.1, dtMs / 1000));
     sky.draw(t + (offsetMs + songOffsetMs) / 1000, now);
+    updateList(t + (offsetMs + songOffsetMs) / 1000);
     if (np && np.length_ms) {
       $('progress').style.transform = `scaleX(${Math.min(1, (t * 1000) / np.length_ms)})`;
     }
@@ -557,6 +614,12 @@
   };
 
   form.offsetMs.value = offsetMs;
+  form.lyricsList.checked = listEnabled();
+  form.lyricsList.onchange = () => {
+    try { localStorage.setItem(LIST_KEY, form.lyricsList.checked ? 'on' : 'off'); } catch {}
+    applyListSetting();
+    listIndex = -2;
+  };
   form.blur.value = readBlur();
   form.blur.onchange = () => {
     try { localStorage.setItem(BLUR_KEY, form.blur.value); } catch {}
@@ -581,7 +644,7 @@
   addEventListener('storage', (e) => { if (e.key === OFFSET_KEY) offsetMs = readOffset(); });
 
   form.onchange = (e) => {
-    if (DEMO || e.target.name === 'offsetMs' || e.target.name === 'blur') return;
+    if (DEMO || ['offsetMs', 'blur', 'lyricsList'].includes(e.target.name)) return;
     TAURI.core.invoke('set_settings', {
       settings: {
         enabled: form.enabled.checked,
