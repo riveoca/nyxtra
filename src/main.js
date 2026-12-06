@@ -482,22 +482,37 @@
 
   // ---------- Calidad automática ----------
   // Si durante unos segundos no llega a ~40 fps, pasa a calidad baja (menos
-  // resolución y sin los efectos más caros). Solo baja, nunca sube, para no
-  // ir alternando.
-  let avgDt = 16.7, slowSince = 0;
+  // resolución y sin los efectos más caros).
+  // - Los primeros 6 s no cuentan: al abrirse la ventana (crear el motor web,
+  //   cargar la portada, el primer análisis de audio) siempre hay tirones, y
+  //   antes eso bastaba para bajar la calidad sin motivo.
+  // - Si en calidad baja va sobrado durante 10 s, prueba a volver a alta; si
+  //   vuelve a ir lento, baja otra vez y ya se queda en baja.
+  const QUALITY_START = performance.now();
+  let avgDt = 16.7, slowSince = 0, fastSince = 0, retried = false;
+  function setQ(q) {
+    sky.setQuality(q);
+    document.body.classList.toggle('low', q === 'low');
+    if (!DEMO) TAURI.core.invoke('perf_report', { fps: 1000 / avgDt, worstMs: avgDt, longFrames: 0, quality: q }).catch(() => {});
+  }
   function adaptQuality(now, dtMs) {
     if (dtMs > 250 || document.hidden) return; // pausas, pestaña oculta
     avgDt += (dtMs - avgDt) * 0.05;
-    if (sky.quality === 'low') return;
-    if (avgDt > 25) {
-      if (!slowSince) slowSince = now;
-      if (now - slowSince > 2500) {
-        sky.setQuality('low');
-        document.body.classList.add('low');
-        if (!DEMO) TAURI.core.invoke('perf_report', { fps: 1000 / avgDt, worstMs: avgDt, longFrames: 0, quality: 'low' }).catch(() => {});
+    if (now - QUALITY_START < 6000) return;
+    if (sky.quality === 'high') {
+      if (avgDt > 25) {
+        if (!slowSince) slowSince = now;
+        if (now - slowSince > 3000) { setQ('low'); slowSince = 0; fastSince = 0; }
+      } else {
+        slowSince = 0;
       }
-    } else {
-      slowSince = 0;
+    } else if (!retried) {
+      if (avgDt < 18) {
+        if (!fastSince) fastSince = now;
+        if (now - fastSince > 10000) { retried = true; avgDt = 16.7; setQ('high'); }
+      } else {
+        fastSince = 0;
+      }
     }
   }
 
