@@ -1654,7 +1654,7 @@
       if (pg) { this.pages.delete(key); this.pages.set(key, pg); return pg; }
       pg = this.buildPage(L);
       this.pages.set(key, pg);
-      while (this.pages.size > 4) this.pages.delete(this.pages.keys().next().value);
+      while (this.pages.size > 3) this.pages.delete(this.pages.keys().next().value);
       return pg;
     }
 
@@ -1666,7 +1666,9 @@
       const MONO = '"Courier New", "Liberation Mono", "DejaVu Sans Mono", monospace';
       const fs = clamp(W * 0.0155, 13, 30);
       const c = document.createElement('canvas');
-      const q = Math.min(this.dpr || 1, 1.25);
+      // Resolución de la página: la del monitor (hasta 2x), para que las
+      // palabras de alrededor se lean bien aunque la cámara esté cerca.
+      const q = Math.min(this.dpr || 1, 2);
       c.width = Math.ceil(PW * q);
       c.height = Math.ceil(PH * q);
       const g = c.getContext('2d');
@@ -1948,7 +1950,7 @@
     midBlurPage(pg) {
       if (pg.mid) return pg.mid;
       let src = pg.canvas;
-      for (const f of [0.6, 0.36, 0.22]) {
+      for (const f of [0.6, 0.4, 0.3]) {
         const c = document.createElement('canvas');
         c.width = Math.max(1, Math.round(pg.PW * f));
         c.height = Math.max(1, Math.round(pg.PH * f));
@@ -1981,6 +1983,39 @@
       ug.drawImage(src, 0, 0, up.width, up.height);
       pg.blurred = up;
       return up;
+    }
+
+    // Dibuja la página (img) con la cámara en una capa aparte, la recorta con
+    // un degradado circular (opaca dentro de r0, transparente desde r1) y la
+    // pone encima de lo que ya hay.
+    focusLayer(pg, img, camera, fx, fy, r0, r1, a, slot) {
+      const { ctx } = this;
+      const W = this.w, H = this.h, dpr = this.dpr || 1;
+      if (!this.layers) this.layers = {};
+      const fl = this.layers[slot] || (this.layers[slot] = document.createElement('canvas'));
+      const lw = Math.round(W * dpr), lh = Math.round(H * dpr);
+      if (fl.width !== lw || fl.height !== lh) { fl.width = lw; fl.height = lh; }
+      const g = fl.getContext('2d');
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalCompositeOperation = 'source-over';
+      g.clearRect(0, 0, lw, lh);
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.save();
+      camera(g);
+      g.drawImage(img, 0, 0, pg.PW, pg.PH);
+      g.restore();
+      const mask = g.createRadialGradient(fx, fy, r0, fx, fy, r1);
+      mask.addColorStop(0, 'rgba(0,0,0,1)');
+      mask.addColorStop(1, 'rgba(0,0,0,0)');
+      g.globalCompositeOperation = 'destination-in';
+      g.fillStyle = mask;
+      g.fillRect(0, 0, W, H);
+      g.globalCompositeOperation = 'source-over';
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = a;
+      ctx.drawImage(fl, 0, 0);
+      ctx.restore();
     }
 
     // Cámara: vista de la página entera al empezar el verso y luego un viaje
@@ -2076,47 +2111,24 @@
         fr = Math.max(40, P.w * cam.Z * 0.75);
       }
 
-      // Desenfoque radial: la página muy desenfocada de fondo y, encima, la
-      // página normal solo cerca de la palabra (se funde hacia fuera). Como la
-      // cámara está muy cerca, la página normal ya se ve suave; solo la
-      // palabra buscada, dibujada aparte, queda nítida.
+      // Desenfoque radial en degradado, como el enfoque de una cámara: junto
+      // a la palabra la página se lee nítida, un poco más allá empieza a
+      // desenfocarse y en los bordes queda muy borrosa. Son tres capas (muy
+      // desenfocada, medio desenfocada y nítida) fundidas con degradados
+      // circulares alrededor de la palabra.
       ctx.save();
       ctx.globalAlpha = a;
       camera(ctx);
       ctx.drawImage(this.blurredPage(pg), 0, 0, pg.PW, pg.PH);
       ctx.restore();
-      if (this.quality !== 'low') {
-        const dpr = this.dpr || 1;
-        if (!this.focusLayer) this.focusLayer = document.createElement('canvas');
-        const fl = this.focusLayer;
-        const lw = Math.round(W * dpr), lhh = Math.round(H * dpr);
-        if (fl.width !== lw || fl.height !== lhh) { fl.width = lw; fl.height = lhh; }
-        const g = fl.getContext('2d');
-        g.setTransform(1, 0, 0, 1, 0, 0);
-        g.globalCompositeOperation = 'source-over';
-        g.clearRect(0, 0, lw, lhh);
-        g.setTransform(dpr, 0, 0, dpr, 0, 0);
-        g.save();
-        camera(g);
-        // De lejos (vista de la página entera) se ve la página normal; al
-        // acercarse, solo una versión medio desenfocada.
-        g.drawImage(cam.Z > Zout * 1.5 ? this.midBlurPage(pg) : pg.canvas, 0, 0, pg.PW, pg.PH);
-        g.restore();
-        const inner = cam.Z > Zout * 1.5 ? fr * 1.1 : W * 0.25;
-        const outer = inner + Math.max(W, H) * (cam.Z > Zout * 1.5 ? 0.28 : 0.4);
-        const mask = g.createRadialGradient(fx, fyy, inner * 0.6, fx, fyy, outer);
-        mask.addColorStop(0, 'rgba(0,0,0,1)');
-        mask.addColorStop(1, 'rgba(0,0,0,0)');
-        g.globalCompositeOperation = 'destination-in';
-        g.fillStyle = mask;
-        g.fillRect(0, 0, W, H);
-        g.globalCompositeOperation = 'source-over';
-        ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.globalAlpha = a;
-        ctx.drawImage(fl, 0, 0);
-        ctx.restore();
-      }
+      const near = cam.Z > Zout * 1.5;
+      const R = Math.max(W, H);
+      const sharpIn = near ? Math.max(fr * 1.6, R * 0.16) : R * 0.3;
+      const sharpOut = sharpIn + R * 0.2;
+      const midIn = sharpOut * 0.9;
+      const midOut = midIn + R * 0.3;
+      if (this.quality !== 'low') this.focusLayer(pg, this.midBlurPage(pg), camera, fx, fyy, midIn, midOut, a, 'mid');
+      this.focusLayer(pg, pg.canvas, camera, fx, fyy, sharpIn, sharpOut, a, 'sharp');
 
       // Palabras encontradas: fondo de color y la letra de otro color, en
       // negrilla. Se dibujan en vivo, así se ven nítidas a cualquier zoom.
