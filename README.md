@@ -38,7 +38,9 @@ cualquier reproductor que publique lo que suena en el sistema.
 - **Letras:** [LRCLIB](https://lrclib.net) con tiempo por palabra cuando existe y NetEase como
   respaldo. Botón para descartar una letra equivocada.
 - **Sincronía:** ajuste general y por canción en pasos de 0,2 s (útil con vídeos que tienen intro).
-- **Ligero:** en segundo plano ocupa unos 4 MB. El motor web solo se carga mientras se ve algo y se
+- **Bandeja del sistema:** icono con menú para abrir los ajustes, ver el modo ambiente al momento,
+  pausarlo o cerrar Nyxtra.
+- **Ligero:** en segundo plano ocupa unos 30 MB. El motor web solo se carga mientras se ve algo y se
   libera al cerrarlo.
 
 ## Cómo funciona
@@ -47,7 +49,7 @@ Un mismo ejecutable con tres modos:
 
 | Modo | Qué hace |
 |---|---|
-| `nyxtra --background` | Vigilante que arranca con la sesión. Sin interfaz: mira la inactividad y si suena música, y lanza el modo ambiente |
+| `nyxtra --background` | Vigilante que arranca con la sesión, con icono en la bandeja: mira la inactividad y si suena música, y lanza el modo ambiente |
 | `nyxtra --ambient-session` | El modo ambiente a pantalla completa. Al volver el usuario bloquea, se cierra y libera la memoria |
 | `nyxtra` | Ventana de ajustes (lo que abre el menú de aplicaciones). Activa el inicio automático |
 

@@ -37,7 +37,9 @@ and any player that publishes what is playing to the system.
 - **Lyrics:** [LRCLIB](https://lrclib.net), with per-word timing when available, and NetEase as a
   fallback. One button discards wrong lyrics.
 - **Sync:** global and per-song offset in 0.2 s steps (handy for videos with an intro).
-- **Lightweight:** about 4 MB in the background. The web engine is only loaded while something is on
+- **System tray:** icon with a menu to open settings, show ambient mode right away, pause it or
+  quit Nyxtra.
+- **Lightweight:** about 30 MB in the background. The web engine is only loaded while something is on
   screen and is freed when it closes.
 
 ## How it works
@@ -46,7 +48,7 @@ One executable, three modes:
 
 | Mode | What it does |
 |---|---|
-| `nyxtra --background` | Watcher started with the session. No UI: checks idle time and whether music is playing, and launches ambient mode |
+| `nyxtra --background` | Watcher started with the session, with a tray icon: checks idle time and whether music is playing, and launches ambient mode |
 | `nyxtra --ambient-session` | Full-screen ambient mode. When the user returns it locks, exits and frees its memory |
 | `nyxtra` | Settings window (what the app menu opens). Enables autostart |
 

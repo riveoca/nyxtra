@@ -7,6 +7,12 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Añadido
+
+- Icono en la bandeja del sistema (Windows y Linux) mientras Nyxtra está en segundo plano. Clic
+  izquierdo abre los ajustes; el menú permite ver el modo ambiente al momento, pausarlo o
+  reanudarlo, y cerrar Nyxtra.
+
 ### Corregido
 
 - La calidad automática bajaba a calidad baja por los tirones normales de los primeros segundos al
