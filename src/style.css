@@ -70,39 +70,40 @@ body.low #bg .bgc, body.low #dust { animation: none; }
    y los demás desvanecidos, con un degradado arriba y abajo. */
 #lyrics-list {
   position: fixed;
-  left: 0;
-  right: 0;
-  top: 50vh;
-  bottom: 84px;
+  left: 50%;
+  bottom: 2vh;
+  width: min(860px, 56vw);
+  height: 21vh;
+  transform: translateX(-50%);
   overflow: hidden;
   pointer-events: none;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 22%, #000 72%, transparent 100%);
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 22%, #000 72%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 26%, #000 70%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 26%, #000 70%, transparent 100%);
 }
 #lyrics-track {
-  width: min(900px, 84vw);
-  margin: 0 auto;
+  width: 100%;
   transition: transform 0.6s cubic-bezier(0.22, 0.8, 0.3, 1);
   will-change: transform;
 }
 .lyr {
-  margin: 0 0 0.42em;
-  font-size: clamp(19px, 2.4vw, 36px);
+  margin: 0 0 0.38em;
+  font-size: clamp(16px, 1.75vw, 28px);
   font-weight: 700;
-  line-height: 1.22;
+  line-height: 1.2;
+  text-align: center;
   color: #fff;
   opacity: 0.3;
-  transform-origin: left center;
+  transform-origin: center center;
   text-shadow: 0 2px 18px rgba(0, 0, 0, 0.35);
   transition: opacity 0.45s ease, transform 0.45s ease;
 }
 /* Versos largos (LRCLIB trae bastantes de más de 60 caracteres): letra más
    pequeña para que quepan en dos líneas como mucho. */
-.lyr.long { font-size: clamp(17px, 2vw, 30px); }
-.lyr.xlong { font-size: clamp(15px, 1.65vw, 25px); }
+.lyr.long { font-size: clamp(15px, 1.5vw, 24px); }
+.lyr.xlong { font-size: clamp(13px, 1.25vw, 20px); }
 .lyr.past { opacity: 0.2; }
 .lyr.next { opacity: 0.5; }
-.lyr.cur { opacity: 1; transform: scale(1.035); }
+.lyr.cur { opacity: 1; transform: scale(1.04); }
 body.list-off #lyrics-list { display: none; }
 /* Con la letra abajo, el reloj ocupa menos para dejar sitio a la constelación. */
 body:not(.list-off) #time { font-size: clamp(40px, 6vw, 92px); }

@@ -121,8 +121,9 @@
     const box = $('lyrics-list');
     const target = rows[Math.max(0, i)];
     if (target) {
-      const y = target.offsetTop - box.clientHeight * 0.28;
-      $('lyrics-track').style.transform = `translateY(${-Math.max(0, y)}px)`;
+      // El verso actual en el centro de la franja (anterior arriba, siguiente abajo).
+      const y = target.offsetTop + target.offsetHeight / 2 - box.clientHeight * 0.48;
+      $('lyrics-track').style.transform = `translateY(${-y}px)`;
     }
   }
   // Cada vez que la constelación recibe letra (o cambia de canción), la lista también.

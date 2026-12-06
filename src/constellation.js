@@ -126,9 +126,9 @@
     // efectos más caros (lo decide main.js si el equipo no llega a ~40 fps).
     // Con la letra en lista abajo, la constelación sube y se aplana un poco.
     setCompact(on) {
-      // La letra ocupa la mitad inferior; la constelación, la franja entre el
-      // reloj y la mitad de la pantalla.
-      const cy = on ? 0.33 : 0.57, amp = on ? 0.55 : 1;
+      // La letra ocupa una franja centrada abajo; la constelación, el espacio
+      // entre el reloj y esa franja.
+      const cy = on ? 0.47 : 0.57, amp = on ? 0.8 : 1;
       if (cy === this.cyFrac && amp === this.ampScale) return;
       this.cyFrac = cy;
       this.ampScale = amp;
