@@ -9,15 +9,24 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Añadido
 
-- Letra en lista abajo, al estilo de Spotify: sin fondo, el verso actual en blanco y los ya cantados
-  y los siguientes desvanecidos, desplazándose solos. La constelación sube para dejarle sitio. Se
-  puede desactivar en Ajustes → Letra.
+- Letra en lista en la mitad inferior de la pantalla, al estilo de Spotify: sin fondo, el verso
+  actual en blanco y los ya cantados y los siguientes desvanecidos, desplazándose solos. Los versos
+  largos se hacen más pequeños para que quepan. La constelación pasa a la mitad superior. Se puede
+  desactivar en Ajustes → Letra.
+- Constelaciones "de verdad": en algunas estrofas las estrellas se reparten por el cielo, el trazo
+  puede volver atrás y cruzarse, y al terminar el verso aparecen uniones extra que cierran la
+  figura.
 
 ### Corregido
 
 - Casi todas las canciones salían con un único estilo de trazo: las estrofas solo se separaban con
   líneas vacías, que las letras de LRCLIB y NetEase casi nunca traen. Ahora el trazo cambia cada
   pocos versos y al entrar en el estribillo, que siempre vuelve con el mismo estilo.
+- Lectura de letras más robusta, revisada sobre ~370 letras reales de LRCLIB: las líneas sin
+  marca de tiempo se unen al verso anterior en vez de perderse, se aplica la etiqueta `[offset:]`,
+  se aceptan varias marcas por verso y saltos de línea de Windows.
+- Las letras con tiempo por palabra que contienen palabras como "no", "true" o números ya no pierden
+  los tiempos de toda la canción.
 - El `.deb` declaraba dos veces la librería de la bandeja del sistema.
 
 ## [1.2.2] - 2026-12-05

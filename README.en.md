@@ -32,8 +32,10 @@ and any player that publishes what is playing to the system.
 - **Lyrics as a constellation:** a comet draws the stroke to each word as it is sung. Five stroke
   styles (flowing, arcs, star map, dotted and thread) change per stanza; the chorus always gets the
   same one.
-- **Lyrics list:** at the bottom, Spotify style, with the current line highlighted and the rest
-  faded out.
+- **Lyrics list:** in the bottom half, Spotify style, with the current line highlighted and the
+  rest faded out.
+- **Real constellations:** in some stanzas the stars spread across the sky and the lines can cross
+  and close shapes.
 - **Backing vocals:** words in parentheses are drawn as an echo, in italics with a dashed line.
 - **Music-reactive effects:** spectrum aura around the current word, equalizer, flashes on every beat,
   pulsing with the bass, strokes that vibrate with the mids and a sky that twinkles with the highs.
