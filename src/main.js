@@ -68,13 +68,29 @@
       <h2 class="sep">Letra</h2>
       <label class="row">Modo
         <select name="mode">
+          <option value="aleatorio">Aleatorio (cambia con cada canción)</option>
           <option value="constelacion">Constelación</option>
-          <option value="vuelo">Vuelo (las palabras vienen del fondo)</option>
+          <option value="vuelo">Vuelo (versos que vienen del fondo)</option>
           <option value="palabra">Palabra (una sola, enorme)</option>
         </select>
       </label>
-      <label class="row">Letra del modo Palabra
+      <label class="row">Trazo de la constelación
+        <select name="stroke">
+          <option value="aleatorio">Variado (cambia por estrofa)</option>
+          <option value="fluida">Fluida</option>
+          <option value="arcos">Arcos</option>
+          <option value="estelar">Estelar</option>
+          <option value="punteada">Punteada</option>
+          <option value="hilo">Hilo</option>
+          <option value="electrica">Eléctrica</option>
+          <option value="cuerda">Cuerda</option>
+          <option value="senal">Señal</option>
+          <option value="pulso">Pulso</option>
+        </select>
+      </label>
+      <label class="row">Tipografía del modo Palabra
         <select name="wordFont">
+          <option value="aleatorio">Aleatoria (cambia con cada canción)</option>
           <option value="marcador">Marcador</option>
           <option value="grotesca">Grotesca negra</option>
         </select>
@@ -158,22 +174,23 @@
   applyListSetting();
   addEventListener('storage', (e) => { if (e.key === LIST_KEY) applyListSetting(); });
 
-  // ---------- Modo de la letra: constelación o vuelo ----------
+  // ---------- Modo, trazo y tipografía: fijos o aleatorios por canción ----------
+  // Por defecto todo es aleatorio; en Ajustes se puede dejar uno fijo.
   const MODE_KEY = 'nyxtra.mode';
-  function readMode() {
-    if (DEMO && params.get('modo')) return params.get('modo');
-    try { return localStorage.getItem(MODE_KEY) || 'constelacion'; } catch { return 'constelacion'; }
-  }
-  sky.setMode(readMode());
+  const STROKE_KEY = 'nyxtra.stroke';
   const FONT_KEY = 'nyxtra.wordFont';
-  function readWordFont() {
-    if (DEMO && params.get('fuente')) return params.get('fuente');
-    try { return localStorage.getItem(FONT_KEY) || 'marcador'; } catch { return 'marcador'; }
+  function readPref(key, demoParam) {
+    if (DEMO && params.get(demoParam)) return params.get(demoParam);
+    try { return localStorage.getItem(key) || 'aleatorio'; } catch { return 'aleatorio'; }
   }
-  sky.setWordFont(readWordFont());
+  const readPrefs = () => ({
+    mode: readPref(MODE_KEY, 'modo'),
+    stroke: readPref(STROKE_KEY, 'trazo'),
+    font: readPref(FONT_KEY, 'fuente'),
+  });
+  sky.setPrefs(readPrefs());
   addEventListener('storage', (e) => {
-    if (e.key === MODE_KEY) sky.setMode(readMode());
-    if (e.key === FONT_KEY) sky.setWordFont(readWordFont());
+    if ([MODE_KEY, STROKE_KEY, FONT_KEY].includes(e.key)) sky.setPrefs(readPrefs());
   });
 
   // ---------- Estado de reproducción ----------
@@ -722,16 +739,13 @@
     applyListSetting();
     listIndex = -2;
   };
-  form.mode.value = sky.mode;
-  form.mode.onchange = () => {
-    try { localStorage.setItem(MODE_KEY, form.mode.value); } catch {}
-    sky.setMode(form.mode.value);
-  };
-  form.wordFont.value = sky.wordFont;
-  form.wordFont.onchange = () => {
-    try { localStorage.setItem(FONT_KEY, form.wordFont.value); } catch {}
-    sky.setWordFont(form.wordFont.value);
-  };
+  for (const [name, key] of [['mode', MODE_KEY], ['stroke', STROKE_KEY], ['wordFont', FONT_KEY]]) {
+    form[name].value = readPref(key, '');
+    form[name].onchange = () => {
+      try { localStorage.setItem(key, form[name].value); } catch {}
+      sky.setPrefs(readPrefs());
+    };
+  }
   form.blur.value = readBlur();
   form.blur.onchange = () => {
     try { localStorage.setItem(BLUR_KEY, form.blur.value); } catch {}
@@ -756,7 +770,7 @@
   addEventListener('storage', (e) => { if (e.key === OFFSET_KEY) offsetMs = readOffset(); });
 
   form.onchange = (e) => {
-    if (DEMO || ['offsetMs', 'blur', 'lyricsList', 'mode', 'wordFont'].includes(e.target.name)) return;
+    if (DEMO || ['offsetMs', 'blur', 'lyricsList', 'mode', 'stroke', 'wordFont'].includes(e.target.name)) return;
     TAURI.core.invoke('set_settings', {
       settings: {
         enabled: form.enabled.checked,

@@ -35,6 +35,8 @@
   // otro en diagonal) con las palabras alternando arriba y abajo, para que
   // cada salto entre palabras se note; su efecto solo ondula los tramos.
   const ANGULAR = new Set(['electrica', 'cuerda', 'senal']);
+  const MODES = ['constelacion', 'vuelo', 'palabra'];
+  const FONTS = ['marcador', 'grotesca'];
 
   function rngFrom(seed) {
     let a = seed >>> 0;
@@ -97,6 +99,9 @@
       // Tipografía del modo Palabra: 'marcador' (Permanent Marker) o
       // 'grotesca' (Inter Tight Black). Las dos van con textura de tinta.
       this.wordFont = 'marcador';
+      this.modePref = 'aleatorio';
+      this.fontPref = 'aleatorio';
+      this.strokePref = 'aleatorio';
       this.warp = Array.from({ length: 110 }, (_, k) => {
         const r = rngFrom(900 + k);
         return { ang: r() * TAU, z: 0.05 + r() * 0.95, w: 0.5 + r() * 1.1 };
@@ -175,6 +180,41 @@
       this.inst = null;
     }
 
+    // Preferencias de Ajustes. 'aleatorio' (lo normal) elige al empezar cada
+    // canción; si no, queda fijo.
+    //  modo:  'aleatorio' | 'constelacion' | 'vuelo' | 'palabra'
+    //  trazo: 'aleatorio' (cambia por estrofa) | uno de STYLES
+    //  letra: 'aleatorio' | 'marcador' | 'grotesca' (la del modo Palabra)
+    setPrefs({ mode, stroke, font } = {}) {
+      // Solo se vuelve a elegir si esa preferencia cambió (o es la primera vez).
+      const m = MODES.includes(mode) ? mode : 'aleatorio';
+      if (mode !== undefined && (m !== this.modePref || !this.prefsReady)) {
+        this.modePref = m;
+        this.setMode(m === 'aleatorio' ? this.pickRandom(MODES, this.mode) : m);
+      }
+      const f = FONTS.includes(font) ? font : 'aleatorio';
+      if (font !== undefined && (f !== this.fontPref || !this.prefsReady)) {
+        this.fontPref = f;
+        this.setWordFont(f === 'aleatorio' ? this.pickRandom(FONTS, this.wordFont) : f);
+      }
+      this.prefsReady = true;
+      if (stroke !== undefined) {
+        const next = STYLES.includes(stroke) ? stroke : 'aleatorio';
+        if (next !== this.strokePref) {
+          this.strokePref = next;
+          this.assignStyles();
+          this.cache.clear();
+          this.inst = null;
+        }
+      }
+    }
+
+    // Uno al azar, distinto del actual si se puede.
+    pickRandom(list, current) {
+      const opts = list.length > 1 ? list.filter((x) => x !== current) : list;
+      return opts[Math.floor(Math.random() * opts.length)];
+    }
+
     setMode(m) {
       m = m === 'vuelo' || m === 'palabra' ? m : 'constelacion';
       if (m === this.mode) return;
@@ -250,6 +290,11 @@
 
     setTrack(key, title) {
       if (key === this.key) return;
+      // Canción nueva: si el modo o la letra van en aleatorio, se sortean.
+      if (key && this.key) {
+        if (this.modePref === 'aleatorio') this.setMode(this.pickRandom(MODES, this.mode));
+        if (this.fontPref === 'aleatorio') this.setWordFont(this.pickRandom(FONTS, this.wordFont));
+      }
       this.key = key;
       this.title = title || '';
       this.lines = [];
@@ -306,7 +351,7 @@
         const chorus = isRep(text) && !(prev && isRep(norm(prev.text))) && text !== opener && count >= 1;
         if (!repeat && (chorus || count >= 4)) startNew = true;
         if (startNew) {
-          let style = styleOf.get(text); // el estribillo recupera su estilo
+          let style = this.strokePref !== 'aleatorio' ? this.strokePref : styleOf.get(text); // el estribillo recupera su estilo
           if (!style) {
             let idx = hash(text) % STYLES.length;
             if (STYLES[idx] === prevStyle) idx = (idx + 1) % STYLES.length;
@@ -1610,7 +1655,7 @@
       const W = this.w, H = this.h;
       this.inst = {
         rng,
-        style: STYLES[(hash(this.key) + this.instCount) % STYLES.length],
+        style: this.strokePref !== 'aleatorio' ? this.strokePref : STYLES[(hash(this.key) + this.instCount) % STYLES.length],
         stars: [],
         fadeAt: 0,
         last: now,
