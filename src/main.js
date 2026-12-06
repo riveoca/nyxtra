@@ -91,6 +91,7 @@
   const $ = (id) => document.getElementById(id);
   const sky = new window.Constellation($('sky'), $('dust'));
   sky.onDensity = () => { if (bgImg) showBackground(bgImg); };
+  if (DEMO) window.nyxtraSky = sky; // para revisar la demo desde la consola
 
   // ---------- Letra en lista abajo (estilo Spotify) ----------
   // Los versos van en una columna; el actual en blanco y los demás

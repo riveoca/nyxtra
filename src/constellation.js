@@ -102,6 +102,8 @@
         return { ang: r() * TAU, z: 0.05 + r() * 0.95, w: 0.5 + r() * 1.1 };
       });
       this.warpKick = 0;
+      this.punch = 0; // golpe de cámara (modo Palabra)
+      this.splats = []; // salpicaduras de tinta (modo Palabra)
       this.setAccent(null);
       this.resize();
       addEventListener('resize', () => this.resize());
@@ -267,6 +269,7 @@
       this.note = note || '';
       this.cache.clear();
       this.assignStyles();
+      this.computeKeyWords();
     }
 
     // Un estilo por estrofa (no por verso), para que los cambios tengan
@@ -1185,12 +1188,12 @@
       ctx.font = this.singleFont(size, it.bg);
       // El trazo del marcador se sale de la caja de cada letra: margen extra.
       let wd = ctx.measureText(it.word.toLocaleUpperCase('es')).width * (this.wordFont === 'marcador' ? 1.18 : 1.06);
-      if (wd > W * 0.88) { size *= (W * 0.88) / wd; wd = W * 0.88; }
+      if (wd > W * 0.86) { size *= (W * 0.86) / wd; wd = W * 0.86; }
       const rng = rngFrom((L.seed ^ 0x9e37) + k * 7919);
       const cy = H * this.cyFrac;
       // Destino dentro de un área central, no siempre en el centro exacto:
       // se aparta a un lado u otro lo que le deja su ancho.
-      const roomX = Math.max(0, (W * 0.94 - wd) / 2);
+      const roomX = Math.max(0, (W * 0.92 - wd) / 2);
       const tx = W / 2 + (rng() * 2 - 1) * Math.min(W * 0.17, roomX);
       const roomY = Math.max(0, H * 0.13 * this.ampScale - size * 0.1);
       const ty = cy + (rng() * 2 - 1) * roomY;
@@ -1201,8 +1204,32 @@
         // Sale del lado contrario, para cruzar la pantalla.
         ox: W / 2 - (tx - W / 2) * 0.8 + Math.cos(ang) * W * 0.16,
         oy: cy - (ty - cy) * 0.8 + Math.sin(ang) * H * 0.14,
+        // Giro leve, como un cartel pegado a mano (±6°).
+        rot: (rng() * 2 - 1) * 0.105,
+        key: this.isKeyWord(it.word),
       };
       return L.single[k];
+    }
+
+    // Palabras clave: las que más se repiten en la canción o las muy largas.
+    // Salen en el color del fondo en vez de blanco.
+    computeKeyWords() {
+      const norm = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+      const count = new Map();
+      for (const L of this.lines) {
+        for (const w of (L.text || '').split(/\s+/)) {
+          const n = norm(w);
+          if (n.length >= 4) count.set(n, (count.get(n) || 0) + 1);
+        }
+      }
+      const keys = new Set();
+      for (const [w, c] of count) if ((c >= 4 && w.length >= 4) || w.length >= 9) keys.add(w);
+      this.keyWords = keys;
+      this.keyNorm = norm;
+    }
+
+    isKeyWord(word) {
+      return !!(this.keyWords && this.keyNorm && this.keyWords.has(this.keyNorm(word)));
     }
 
     singleFont(size, bg) {
@@ -1262,55 +1289,181 @@
       return c;
     }
 
-    // La palabra ya pintada con su canto y su textura de tinta, en un canvas
-    // propio: se hace una sola vez y en cada fotograma solo se escala.
+    // Color del fondo llevado a su versión más luminosa (para palabras clave).
+    brightAccent() {
+      const [r, g, b] = this.accent.split(',').map(Number);
+      const m = Math.max(r, g, b, 1);
+      const k = 255 / m;
+      // Algo de blanco para que no quede chillón ni oscuro.
+      const f = (v) => Math.round(Math.min(255, v * k) * 0.8 + 255 * 0.2);
+      return `rgb(${f(r)},${f(g)},${f(b)})`;
+    }
+
+    // La palabra ya pintada con su canto y su textura de tinta, en canvas
+    // propios: se hacen una sola vez y en cada fotograma solo se escalan.
+    //  clean  tinta casi entera (con la música suave)
+    //  worn   tinta muy gastada (con la música fuerte)
+    //  red / cyan  siluetas para la separación de color en los golpes
     wordSprite(L, k, P) {
-      if (P.sprite && P.spriteDpr === this.dpr && P.spriteAcc === this.accent) return P.sprite;
+      if (P.spr && P.spriteDpr === this.dpr && P.spriteAcc === this.accent) return P.spr;
       const it = L.items[k];
       const dpr = this.dpr || 1;
       const text = it.word.toLocaleUpperCase('es');
-      const tmp = this.ctx;
-      tmp.font = this.singleFont(P.size, it.bg);
-      const tw = tmp.measureText(text).width;
-      const padX = P.size * 0.25, padY = P.size * 0.35;
+      this.ctx.font = this.singleFont(P.size, it.bg);
+      const tw = this.ctx.measureText(text).width;
+      const padX = P.size * 0.3, padY = P.size * 0.35;
       const w = tw + padX * 2, h = P.size * 1.25 + padY * 2;
-      const c = document.createElement('canvas');
-      c.width = Math.ceil(w * dpr);
-      c.height = Math.ceil(h * dpr);
-      const g = c.getContext('2d');
-      g.scale(dpr, dpr);
-      g.font = this.singleFont(P.size, it.bg);
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      const cx = w / 2, cy = h / 2;
-      // Sombra dura (canto) del color del fondo, como tinta impresa encima.
       const [ar, ag, ab] = this.accent.split(',').map(Number);
-      g.fillStyle = `rgb(${Math.round(ar * 0.3)},${Math.round(ag * 0.28)},${Math.round(ab * 0.36)})`;
-      const steps = 6, ex = P.size * 0.006, ey = P.size * 0.009;
-      for (let i = steps; i >= 1; i--) g.fillText(text, cx + ex * i, cy + ey * i);
-      g.fillStyle = it.bg ? `rgb(${this.accent})` : '#fff';
-      g.fillText(text, cx, cy);
-      // Tinta con huecos: la textura borra parte del trazo. Cada palabra
-      // la toma desde otro punto y con otro giro, así ninguna se repite.
+      const side = `rgb(${Math.round(ar * 0.3)},${Math.round(ag * 0.28)},${Math.round(ab * 0.36)})`;
+      const face = it.bg ? `rgb(${this.accent})` : P.key ? this.brightAccent() : '#fff';
       const rng = rngFrom((L.seed ^ 0x1234) + k * 104729);
-      const pat = g.createPattern(this.inkTexture(), 'repeat');
       const sc = P.size / 210;
-      if (pat.setTransform && window.DOMMatrix) {
-        pat.setTransform(new DOMMatrix()
-          .translateSelf(rng() * 512, rng() * 512)
-          .rotateSelf((rng() - 0.5) * 14)
-          .scaleSelf(sc * (0.85 + rng() * 0.4), sc * (0.85 + rng() * 0.4)));
-      }
-      g.globalCompositeOperation = 'destination-out';
-      g.globalAlpha = 0.6;
-      g.fillStyle = pat;
-      g.fillRect(0, 0, w, h);
-      P.sprite = c;
+      const mtx = window.DOMMatrix && new DOMMatrix()
+        .translateSelf(rng() * 512, rng() * 512)
+        .rotateSelf((rng() - 0.5) * 14)
+        .scaleSelf(sc * (0.85 + rng() * 0.4), sc * (0.85 + rng() * 0.4));
+      const make = (erase, shadow, solid) => {
+        const c = document.createElement('canvas');
+        c.width = Math.ceil(w * dpr);
+        c.height = Math.ceil(h * dpr);
+        const g = c.getContext('2d');
+        g.scale(dpr, dpr);
+        g.font = this.singleFont(P.size, it.bg);
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        const cx = w / 2, cy = h / 2;
+        if (shadow) {
+          // Sombra dura (canto) del color del fondo, como tinta impresa encima.
+          g.fillStyle = side;
+          const ex = P.size * 0.006, ey = P.size * 0.009;
+          for (let i = 6; i >= 1; i--) g.fillText(text, cx + ex * i, cy + ey * i);
+        }
+        g.fillStyle = solid || face;
+        g.fillText(text, cx, cy);
+        // Tinta con huecos: la textura borra parte del trazo. Cada palabra
+        // la toma desde otro punto y con otro giro, así ninguna se repite.
+        const pat = g.createPattern(this.inkTexture(), 'repeat');
+        if (mtx && pat.setTransform) pat.setTransform(mtx);
+        g.globalCompositeOperation = 'destination-out';
+        g.globalAlpha = erase;
+        g.fillStyle = pat;
+        g.fillRect(0, 0, w, h);
+        return c;
+      };
+      P.spr = {
+        clean: make(0.35, true),
+        worn: make(0.95, true),
+        red: make(0.6, false, 'rgb(255,40,90)'),
+        cyan: make(0.6, false, 'rgb(40,230,255)'),
+      };
       P.spriteDpr = this.dpr;
       P.spriteAcc = this.accent;
       P.sw = w;
       P.sh = h;
-      return c;
+      return P.spr;
+    }
+
+    // Eco del verso: el verso entero, enorme y muy tenue detrás de la
+    // palabra, recortado por los bordes, como fondo tipográfico de póster.
+    // Se pinta una vez a media resolución (al ser tan tenue no se nota).
+    echoSprite(L) {
+      if (L.echo && L.echoAcc === this.accent) return L.echo;
+      const text = L.items.map((it) => it.word).join(' ').toLocaleUpperCase('es');
+      const size = this.h * 0.42;
+      const ctx = this.ctx;
+      ctx.font = this.singleFont(size, false);
+      const tw = ctx.measureText(text).width * 1.1;
+      const q = 0.5;
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.ceil(tw * q));
+      c.height = Math.ceil(size * 1.4 * q);
+      const g = c.getContext('2d');
+      g.scale(q, q);
+      g.font = this.singleFont(size, false);
+      g.textAlign = 'left';
+      g.textBaseline = 'middle';
+      g.fillStyle = '#fff';
+      g.fillText(text, tw * 0.04, size * 0.7);
+      L.echo = { c, w: tw, h: size * 1.4 };
+      L.echoAcc = this.accent;
+      return L.echo;
+    }
+
+    drawEcho(L, t, a, now) {
+      if (a <= 0.01 || L.still || this.quality === 'low') return;
+      const E = this.echoSprite(L);
+      const { ctx } = this;
+      // Recorre despacio de derecha a izquierda mientras dura el verso.
+      const dur = Math.max(2, L.end - L.start);
+      const p = clamp((t - L.start) / dur);
+      const W = this.w;
+      const x = E.w > W * 0.84
+        ? W * 0.08 - (E.w - W * 0.84) * p
+        : (W - E.w) / 2 + W * 0.04 * (0.5 - p);
+      const y = this.h * this.cyFrac - E.h / 2;
+      ctx.globalAlpha = 0.055 * a;
+      ctx.drawImage(E.c, x, y, E.w, E.h);
+      ctx.globalAlpha = 1;
+    }
+
+    // Salpicadura de tinta al llegar cada palabra.
+    splash(P, s) {
+      const rng = rngFrom(Math.floor(performance.now()) ^ Math.floor(P.x * 31));
+      const drops = [];
+      const n = this.quality === 'low' ? 10 : 22;
+      const halfW = (P.sw || P.size * 2) * 0.42 * s, halfH = P.size * 0.4 * s;
+      for (let i = 0; i < n; i++) {
+        const ang = rng() * TAU;
+        // Salen del borde de la palabra hacia fuera.
+        const ex = Math.cos(ang) * halfW, ey = Math.sin(ang) * halfH;
+        const spd = 120 + rng() * 380;
+        drops.push({
+          x: P.x + ex, y: P.y + ey,
+          vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd * 0.7 - 40,
+          r: 1.2 + Math.pow(rng(), 2) * P.size * 0.05,
+          stretch: 1 + rng() * 2,
+        });
+      }
+      const blots = Array.from({ length: 4 }, () => ({
+        x: P.x + (rng() * 2 - 1) * halfW, y: P.y + (rng() * 2 - 1) * halfH * 1.4,
+        r: P.size * (0.04 + rng() * 0.07),
+      }));
+      this.splats.push({ at: performance.now(), drops, blots, key: P.key });
+      if (this.splats.length > 5) this.splats.shift();
+    }
+
+    drawSplats(now) {
+      if (!this.splats.length) return;
+      const { ctx } = this;
+      const LIFE = 900;
+      this.splats = this.splats.filter((S) => now - S.at < LIFE);
+      for (const S of this.splats) {
+        const age = (now - S.at) / 1000;
+        const q = age / (LIFE / 1000);
+        const fade = 1 - q;
+        ctx.fillStyle = S.key ? this.brightAccent() : '#fff';
+        // Gotas: frenan por el aire, caen un poco y se estiran en su dirección.
+        const drag = (1 - Math.exp(-age * 5)) / 5;
+        for (const d of S.drops) {
+          const x = d.x + d.vx * drag;
+          const y = d.y + d.vy * drag + 160 * age * age;
+          const vx = d.vx * Math.exp(-age * 5), vy = d.vy * Math.exp(-age * 5) + 320 * age;
+          const ang = Math.atan2(vy, vx);
+          const sp = Math.min(1, Math.hypot(vx, vy) / 300);
+          ctx.globalAlpha = 0.85 * fade;
+          ctx.beginPath();
+          ctx.ellipse(x, y, d.r * (1 + sp * d.stretch), d.r * (1 - q * 0.4), ang, 0, TAU);
+          ctx.fill();
+        }
+        // Manchas: aparecen rápido y se van apagando.
+        for (const b of S.blots) {
+          ctx.globalAlpha = 0.5 * fade * fade;
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, b.r * easeOut(clamp(q * 4)), 0, TAU);
+          ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1;
     }
 
     drawSingle(L, t, alpha, now, exit) {
@@ -1320,34 +1473,40 @@
       const ghosts = this.quality === 'low' ? 3 : 7;
       const n = L.items.length;
       const begin = (k) => (L.still ? -1e9 : L.items[k].t - LEAD);
+      // Desgaste de la tinta según el volumen (suavizado).
+      this.wear = this.wear == null ? 0 : this.wear + (clamp((A.level - 0.12) / 0.55) - this.wear) * 0.08;
+      const split = this.split || 0;
 
       const place = (P, u, e) => {
         const p = easeOut(clamp(u));
         let x = P.ox + (P.x - P.ox) * p;
         let y = P.oy + (P.y - P.oy) * p;
         let s = 0.1 + 0.9 * Math.pow(p, 1.4); // de 1 a 10
+        // Llega girando un poco más y se asienta en su inclinación.
+        let r = P.rot * (1 + (1 - p) * 2.5);
         if (e > 0) { // de largo hacia la cámara
           const g = 1 + e * e * 2;
           x = P.x + (x - P.x) * g + (P.x - P.ox) * e * 0.4;
           y = P.y + (y - P.y) * g + (P.y - P.oy) * e * 0.4;
           s *= 1 + e * e * 4;
+          r += P.rot * e * 2;
         }
-        return { x, y, s };
+        return { x, y, s, r };
       };
+
+      const blit = (img, P, x, y, s, r, a, dx = 0) => {
+        if (a <= 0.01 || s <= 0.02) return;
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, a);
+        ctx.translate(x + dx, y);
+        ctx.rotate(r);
+        ctx.drawImage(img, -(P.sw * s) / 2, -(P.sh * s) / 2, P.sw * s, P.sh * s);
+        ctx.restore();
+      };
+
+      if (exit === 0) this.drawEcho(L, t, alpha, now);
 
       ctx.save();
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const word = (L, k, P, x, y, s, a) => {
-        if (a <= 0.01 || s <= 0.02) return;
-        const spr = this.wordSprite(L, k, P);
-        ctx.globalAlpha = Math.min(1, a);
-        ctx.drawImage(spr, x - (P.sw * s) / 2, y - (P.sh * s) / 2, P.sw * s, P.sh * s);
-        ctx.globalAlpha = 1;
-      };
-
-      // Palabras en pantalla: la que llega y, si acaba de llegar otra, la
-      // anterior saliendo. Con el verso ya terminado (exit) solo sale la última.
       for (let k = 0; k < n; k++) {
         const it = L.items[k];
         const u = (t - begin(k)) / FLY;
@@ -1356,11 +1515,13 @@
         if (k + 1 < n && !L.still) e = Math.max(e, clamp((t - begin(k + 1)) / OUT));
         if (e >= 1) continue;
         const P = this.singleWord(L, k);
+        const S = this.wordSprite(L, k, P);
         const a = alpha * clamp(u * 2.5) * (it.bg ? 0.7 : 1) * Math.pow(1 - e, 3);
         const here = place(P, L.still ? 1 : u, e);
         if (u >= 1 && e === 0) {
           here.s *= 1 + 0.07 * A.bass;
           here.y += Math.sin(now * 0.0012) * 3;
+          if (!P.landed && !L.still) { P.landed = true; this.splash(P, here.s); }
         }
         const moving = (u < 1.15 && !L.still) || e > 0;
         if (moving && a > 0.02) {
@@ -1368,14 +1529,27 @@
             const back = j * 0.06;
             const g = e > 0 ? place(P, u, Math.max(0, e - back)) : place(P, u - back, 0);
             if (Math.hypot(g.x - here.x, g.y - here.y) + Math.abs(g.s - here.s) * P.size < 0.6) continue;
-            word(L, k, P, g.x, g.y, g.s, a * 0.38 * (1 - j / (ghosts + 1)));
+            blit(S.worn, P, g.x, g.y, g.s, g.r, a * 0.38 * (1 - j / (ghosts + 1)));
           }
         }
         if (e === 0 && this.quality !== 'low') this.glow(here.x, here.y, P.size * 1.2 * here.s, 0.3 * a);
-        word(L, k, P, here.x, here.y, here.s, a);
+        // Separación de color en los golpes: rojo a un lado, cian al otro.
+        if (split > 0.05 && e < 0.5) {
+          const off = P.size * 0.16 * split * here.s;
+          ctx.globalCompositeOperation = 'lighter';
+          blit(S.red, P, here.x, here.y, here.s, here.r, a * 0.9 * Math.min(1, split), -off);
+          blit(S.cyan, P, here.x, here.y, here.s, here.r, a * 0.9 * Math.min(1, split), off);
+          ctx.globalCompositeOperation = 'source-over';
+        }
+        // Tinta: la versión gastada debajo y la entera encima, más o menos
+        // visible según el volumen (fuerte → se ven más huecos).
+        blit(S.worn, P, here.x, here.y, here.s, here.r, a);
+        blit(S.clean, P, here.x, here.y, here.s, here.r, a * (1 - this.wear));
         if (e === 0) this.starPos = { x: here.x, y: here.y };
       }
       ctx.restore();
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
     }
 
     // Campo de estrellas en velocidad de curvatura: rayas que salen del punto
@@ -1415,6 +1589,7 @@
     // ---------- Música ----------
     onBeat(now) {
       if (this.mode !== 'constelacion') this.warpKick = Math.min(1.5, this.warpKick + this.audio.bass);
+      if (this.mode === 'palabra') this.punch = Math.min(1.2, this.punch * 0.4 + 0.35 + this.audio.bass * 0.8);
       if (this.instActive) this.instAdd(now, this.audio.bass);
       const p = this.starPos || { x: this.w / 2, y: this.h * this.cyFrac };
       const rng = rngFrom(Math.floor(now));
@@ -1636,8 +1811,32 @@
 
     // t = segundo de la canción, now = reloj para animaciones continuas
     draw(t, now) {
+      if (this.mode !== 'palabra') return this.drawFrame(t, now);
+      // Modo Palabra: golpe de cámara. Con cada golpe fuerte la imagen da un
+      // pequeño acercón y tiembla, y se recupera enseguida.
       const { ctx } = this;
+      const dt = Math.min(0.1, (now - (this.punchAt || now)) / 1000);
+      this.punchAt = now;
+      this.punch *= Math.exp(-dt * 7);
+      // La separación de color dura un poco más que el golpe de cámara.
+      this.split = Math.max(this.punch, (this.split || 0) * Math.exp(-dt * 3.5));
+      const p = this.punch;
       ctx.clearRect(0, 0, this.w, this.h);
+      ctx.save();
+      const cx = this.w / 2, cy = this.h * this.cyFrac;
+      const z = 1 + 0.03 * p;
+      const shake = this.quality === 'low' ? 0 : 7 * p;
+      ctx.translate(cx + (Math.random() * 2 - 1) * shake, cy + (Math.random() * 2 - 1) * shake);
+      ctx.scale(z, z);
+      ctx.translate(-cx, -cy);
+      this.drawFrame(t, now, true);
+      this.drawSplats(now);
+      ctx.restore();
+    }
+
+    drawFrame(t, now, cleared) {
+      const { ctx } = this;
+      if (!cleared) ctx.clearRect(0, 0, this.w, this.h);
       this.drawTwinkles(now);
       this.drawEmbers(now);
       this.drawBursts(now);
