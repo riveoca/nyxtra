@@ -145,13 +145,15 @@
     resize() {
       this.w = innerWidth;
       this.h = innerHeight;
-      // Resolución del lienzo: como mucho 1,5x y, en pantallas grandes o con
-      // escalado alto, no más de ~3,7 millones de píxeles (lo que da una 1440p).
-      let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      const maxPx = 3.7e6;
+      // Resolución del lienzo: la de la pantalla real (hasta 2x en pantallas
+      // HiDPI, p. ej. Windows con escalado al 125–150 %), con un tope de ~8,3
+      // millones de píxeles (una 4K). Antes el tope era 1440p y en monitores
+      // grandes o escalados todo se veía borroso.
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const maxPx = 8.3e6;
       if (this.w * this.h * dpr * dpr > maxPx) dpr = Math.sqrt(maxPx / (this.w * this.h));
-      if (this.quality === 'low') dpr *= 0.7;
-      dpr = Math.max(0.5, dpr);
+      if (this.quality === 'low') dpr *= 0.8;
+      dpr = Math.max(0.75, dpr);
       this.c.width = Math.round(this.w * dpr);
       this.c.height = Math.round(this.h * dpr);
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
