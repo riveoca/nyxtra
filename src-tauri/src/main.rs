@@ -29,7 +29,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
 
 const IDENTIFIER: &str = "io.github.riveoca.nyxtra";
 
@@ -134,7 +134,100 @@ fn run_daemon() {
     if lock_file.try_lock().is_err() {
         return; // ya hay otro en marcha
     }
+    // El bucle de vigilancia va en un hilo; el hilo principal se queda con el
+    // icono de la bandeja del sistema.
+    std::thread::spawn(move || {
+        daemon_loop(&dir);
+        drop(lock_file);
+        std::process::exit(0);
+    });
+    run_tray();
+}
 
+/// Lanza otra instancia de Nyxtra y la "recoge" al terminar (en Linux, si
+/// no se espera a un proceso hijo, queda como zombi).
+fn spawn_detached(arg: &'static str) {
+    match spawn_self(arg) {
+        Ok(mut child) => { std::thread::spawn(move || { let _ = child.wait(); }); }
+        Err(e) => log(&format!("no se pudo lanzar {arg}: {e}")),
+    }
+}
+
+/// Icono en la bandeja del sistema con un menú para controlar Nyxtra.
+fn run_tray() {
+    use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+
+    let app = tauri::Builder::default()
+        .setup(|app| {
+            let open = MenuItem::with_id(app, "open", "Abrir Nyxtra", true, None::<&str>)?;
+            let preview = MenuItem::with_id(app, "preview", "Ver el modo ambiente ahora", true, None::<&str>)?;
+            let enabled = CheckMenuItem::with_id(app, "enabled", "Modo ambiente activado", true, load_settings().enabled, None::<&str>)?;
+            let sep = PredefinedMenuItem::separator(app)?;
+            let quit = MenuItem::with_id(app, "quit", "Cerrar Nyxtra", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &preview, &enabled, &sep, &quit])?;
+
+            // Si se cambia desde la ventana de ajustes, reflejarlo en el menú.
+            let check = enabled.clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(Duration::from_secs(2));
+                let _ = check.set_checked(load_settings().enabled);
+            });
+
+            let mut tray = TrayIconBuilder::with_id("nyxtra")
+                .tooltip("Nyxtra · modo ambiente")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "open" => spawn_detached("--settings"),
+                    "preview" => spawn_detached("--ambient-preview"),
+                    "enabled" => {
+                        let mut s = load_settings();
+                        s.enabled = !s.enabled;
+                        save_settings(&s);
+                    }
+                    "quit" => {
+                        if let Some(dir) = data_dir() {
+                            let _ = std::fs::write(dir.join("daemon.stop"), b"");
+                        }
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|_tray, event| {
+                    // Clic izquierdo: abrir los ajustes (el derecho abre el menú).
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                        spawn_detached("--settings");
+                    }
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.build(app)?;
+            Ok(())
+        })
+        .build(tauri::generate_context!());
+    match app {
+        Ok(app) => app.run(|_app, event| {
+            // Sin ventanas: seguir vivo hasta que se pida cerrar.
+            if let RunEvent::ExitRequested { api, code, .. } = event {
+                if code.is_none() {
+                    api.prevent_exit();
+                }
+            }
+        }),
+        Err(e) => {
+            // Sin bandeja (por ejemplo, un escritorio sin soporte): el
+            // vigilante sigue funcionando igual, solo que invisible.
+            log(&format!("no se pudo crear el icono de la bandeja: {e}"));
+            loop {
+                std::thread::sleep(Duration::from_secs(3600));
+            }
+        }
+    }
+}
+
+fn daemon_loop(dir: &std::path::Path) {
     let mut plat = Platform::new();
     let mut child: Option<std::process::Child> = None;
     // Tras cerrarse el modo ambiente, no relanzarlo hasta que el usuario haya
@@ -183,7 +276,17 @@ fn run_daemon() {
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Settings,
+    /// Modo ambiente por inactividad (bloquea al volver).
     AmbientSession,
+    /// Vista previa desde la bandeja (no bloquea).
+    AmbientPreview,
+}
+
+impl Mode {
+    /// Procesos que solo existen para el modo ambiente y terminan con él.
+    fn is_ambient(self) -> bool {
+        matches!(self, Mode::AmbientSession | Mode::AmbientPreview)
+    }
 }
 
 struct Ambient {
@@ -265,7 +368,7 @@ fn show_ambient(app: &AppHandle, a: &mut Ambient, auto: bool) {
                 if let Ok(mut a) = handle.state::<AppState>().ambient.try_lock() {
                     a.visible = false;
                 }
-                if handle.state::<AppState>().mode == Mode::AmbientSession {
+                if handle.state::<AppState>().mode.is_ambient() {
                     handle.exit(1);
                 }
             }
@@ -301,7 +404,7 @@ fn finish_ambient(app: &AppHandle, mode: Mode) {
         if let Some(w) = handle.get_webview_window("ambient") {
             let _ = w.destroy();
         }
-        if mode == Mode::AmbientSession {
+        if mode.is_ambient() {
             handle.exit(0);
         }
     });
@@ -660,10 +763,10 @@ fn run_app(mode: Mode) {
                     }
                     open_settings_window(&handle);
                 }
-                Mode::AmbientSession => {
+                Mode::AmbientSession | Mode::AmbientPreview => {
                     let state = handle.state::<AppState>();
                     let mut a = state.ambient.lock().unwrap();
-                    show_ambient(&handle, &mut a, true);
+                    show_ambient(&handle, &mut a, mode == Mode::AmbientSession);
                 }
             }
             Ok(())
@@ -726,6 +829,8 @@ fn main() {
         run_daemon();
     } else if has("--ambient-session") {
         run_app(Mode::AmbientSession);
+    } else if has("--ambient-preview") {
+        run_app(Mode::AmbientPreview);
     } else {
         run_app(Mode::Settings);
     }
