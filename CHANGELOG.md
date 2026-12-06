@@ -17,7 +17,8 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
   puede volver atrás y cruzarse, y al terminar el verso aparecen uniones extra que cierran la
   figura.
 - Estilo **pulso**, como un electrocardiograma: línea base plana y cada palabra es un latido, con
-  la estrella en la punta del pico; al llegar la palabra el pico late más alto.
+  la estrella en la punta del pico; al llegar la palabra el pico late más alto. El eje horizontal
+  es el tiempo: las palabras rápidas salen con los picos pegados y las pausas como tramos planos.
 - Tres estilos de trazo nuevos (nueve en total con el pulso) sobre un zigzag de ángulos rectos con un rombo en
   cada palabra, para que cada salto se vea. El efecto solo aparece en el tramo que acaba de llegar
   a la palabra y luego se calma: **eléctrica** (cae un rayo que chisporrotea y lanza ramitas),
