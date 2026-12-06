@@ -117,7 +117,9 @@
     // efectos más caros (lo decide main.js si el equipo no llega a ~40 fps).
     // Con la letra en lista abajo, la constelación sube y se aplana un poco.
     setCompact(on) {
-      const cy = on ? 0.42 : 0.57, amp = on ? 0.68 : 1;
+      // La letra ocupa la mitad inferior; la constelación, la franja entre el
+      // reloj y la mitad de la pantalla.
+      const cy = on ? 0.33 : 0.57, amp = on ? 0.55 : 1;
       if (cy === this.cyFrac && amp === this.ampScale) return;
       this.cyFrac = cy;
       this.ampScale = amp;
@@ -220,6 +222,7 @@
       const seen = new Map();
       for (const L of this.lines) { const t = norm(L.text); if (t) seen.set(t, (seen.get(t) || 0) + 1); }
       let stanzaStyle = null, prevStyle = null, startNew = true, count = 0, opener = '';
+      let stanzaShape = 'onda';
       this.lines.forEach((L, k) => {
         const prev = this.lines[k - 1];
         const text = norm(L.text);
@@ -242,6 +245,9 @@
             styleOf.set(text, style);
           }
           prevStyle = stanzaStyle = style;
+          // Forma: el estilo estelar siempre como constelación real; los
+          // demás, una de cada dos estrofas aprox. (también fija por estribillo).
+          stanzaShape = style === 'estelar' || hash(text + '#forma') % 2 === 0 ? 'cielo' : 'onda';
           openers.add(text);
           opener = text;
           startNew = false;
@@ -249,6 +255,7 @@
         }
         count++;
         L.style = stanzaStyle;
+        L.shape = stanzaShape;
       });
     }
 
@@ -260,13 +267,14 @@
     build(i) {
       if (this.cache.has(i)) return this.cache.get(i);
       const { w: W, h: H, ctx } = this;
-      let toks, start, end, still = false, style = 'fluida', exact = null;
+      let toks, start, end, still = false, style = 'fluida', exact = null, shape = 'onda';
       if (i < 0) {
         toks = tokenize(this.title);
         start = -1e9; end = 1e9; still = true;
       } else {
         const L = this.lines[i];
         style = L.style || 'fluida';
+        shape = L.shape || 'onda';
         start = L.start;
         const next = this.lines[i + 1];
         end = next ? next.start : start + 6;
@@ -296,7 +304,7 @@
       const wavePhase = rng() * TAU;
       const waveFreq = 0.95 + rng() * 0.6;
       let sign = rng() < 0.5 ? 1 : -1;
-      const pts = toks.map((tk, k) => {
+      const pts = shape === 'cielo' && n > 2 ? this.skyPoints(toks, rng, size, cy, amp) : toks.map((tk, k) => {
         sign = -sign;
         let y = style === 'estelar'
           ? cy + sign * amp * (0.25 + rng() * 0.6)
@@ -343,9 +351,61 @@
         };
       });
 
-      const layout = { items, pts, size, start, end, sung, still, style };
+      const layout = { items, pts, size, start, end, sung, still, style, shape, links: shape === 'cielo' ? this.skyLinks(pts, size) : [] };
       this.cache.set(i, layout);
       return layout;
+    }
+
+    // ---------- Constelación "de verdad" ----------
+    // Las estrellas se reparten por una franja del cielo y el trazo las
+    // recorre como un paseo: avanza, gira y a veces vuelve hacia atrás, así
+    // que las líneas pueden cruzarse, como en las constelaciones reales.
+    skyPoints(toks, rng, size, cy, amp) {
+      const W = this.w;
+      const n = toks.length;
+      const xMin = W * 0.1, xMax = W * 0.9;
+      const yMin = cy - amp * 1.15, yMax = cy + amp * 1.15;
+      const minD = Math.max(size * 3.2, Math.min(W * 0.07, 95));
+      const far = (x, y, list) => list.every((p) => Math.hypot(p.x - x, p.y - y) >= minD);
+      const inside = (x, y) => x >= xMin && x <= xMax && y >= yMin && y <= yMax;
+      const pts = [];
+      let x = xMin + rng() * (xMax - xMin) * 0.35;
+      let y = yMin + rng() * (yMax - yMin);
+      let ang = (rng() - 0.5) * 1.2; // empieza mirando más o menos a la derecha
+      for (let k = 0; k < n; k++) {
+        if (k > 0) {
+          let ok = false;
+          for (let tries = 0; tries < 40 && !ok; tries++) {
+            const a = ang + (rng() - 0.5) * (tries < 20 ? 2.6 : 6);
+            const d = minD * (1 + rng() * 1.3);
+            const nx = x + Math.cos(a) * d, ny = y + Math.sin(a) * d * 0.7;
+            if (inside(nx, ny) && far(nx, ny, pts)) { x = nx; y = ny; ang = a; ok = true; }
+          }
+          for (let tries = 0; tries < 60 && !ok; tries++) {
+            const nx = xMin + rng() * (xMax - xMin), ny = yMin + rng() * (yMax - yMin);
+            if (far(nx, ny, pts)) { x = nx; y = ny; ok = true; }
+          }
+        }
+        pts.push({ x, y, ph: rng() * TAU, drift: (toks[k].bg ? 4 : 2) + rng() * 3 });
+      }
+      return pts;
+    }
+
+    // Uniones extra entre estrellas cercanas que no van seguidas: cierran
+    // figuras (un triángulo, un cuadrilátero), como en un mapa estelar.
+    skyLinks(pts, size) {
+      const n = pts.length;
+      if (n < 4) return [];
+      const lim = Math.max(size * 6, Math.min(this.w * 0.16, 200));
+      const cands = [];
+      for (let a = 0; a < n; a++) {
+        for (let b = a + 2; b < n; b++) {
+          const d = Math.hypot(pts[a].x - pts[b].x, pts[a].y - pts[b].y);
+          if (d < lim) cands.push([d, a, b]);
+        }
+      }
+      cands.sort((p, q) => p[0] - q[0]);
+      return cands.slice(0, Math.min(2, Math.floor(n / 4) + 1)).map(([, a, b]) => [a, b]);
     }
 
     livePoint(p, now) {
@@ -548,6 +608,22 @@
         ctx.lineWidth = 1;
         ctx.stroke();
         ctx.setLineDash([]);
+      }
+
+      // Uniones extra de la constelación real: aparecen al terminar el verso.
+      if (L.links && L.links.length) {
+        const q = L.still ? 1 : clamp((t - (L.start + L.sung)) / 0.9);
+        if (q > 0) {
+          ctx.beginPath();
+          for (const [a, b] of L.links) {
+            const pa = live[a], pb = live[b];
+            ctx.moveTo(pa.x, pa.y);
+            ctx.lineTo(pa.x + (pb.x - pa.x) * easeOut(q), pa.y + (pb.y - pa.y) * easeOut(q));
+          }
+          ctx.strokeStyle = `rgba(255,255,255,${0.38 * alpha})`;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
       }
 
       // Cometa en la punta del trazo que se está dibujando.
