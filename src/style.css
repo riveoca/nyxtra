@@ -37,6 +37,8 @@ html, body {
   animation: drift 48s ease-in-out infinite alternate;
 }
 #bg .bgc.on { opacity: 1; }
+/* Calidad baja: sin animaciones de fondo (ahorran trabajo a la gráfica). */
+body.low #bg .bgc, body.low #dust { animation: none; }
 @keyframes drift {
   from { transform: scale(1.15) translate(-2%, -1%) rotate(0deg); }
   to   { transform: scale(1.3) translate(2%, 2%) rotate(5deg); }

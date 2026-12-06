@@ -75,6 +75,7 @@
       this.audio = { bass: 0, mid: 0, high: 0, level: 0, bands: new Array(BANDS).fill(0) };
       this.bursts = [];
       this.showEq = true;
+      this.quality = 'high';
       this.setAccent(null);
       this.resize();
       addEventListener('resize', () => this.resize());
@@ -108,10 +109,24 @@
       ctx.globalAlpha = 1;
     }
 
+    // 'high' | 'low'. En 'low' se dibuja a menos resolución y se quitan los
+    // efectos más caros (lo decide main.js si el equipo no llega a ~40 fps).
+    setQuality(q) {
+      if (q === this.quality) return;
+      this.quality = q;
+      this.resize();
+    }
+
     resize() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       this.w = innerWidth;
       this.h = innerHeight;
+      // Resolución del lienzo: como mucho 1,5x y, en pantallas grandes o con
+      // escalado alto, no más de ~3,7 millones de píxeles (lo que da una 1440p).
+      let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      const maxPx = 3.7e6;
+      if (this.w * this.h * dpr * dpr > maxPx) dpr = Math.sqrt(maxPx / (this.w * this.h));
+      if (this.quality === 'low') dpr *= 0.7;
+      dpr = Math.max(0.5, dpr);
       this.c.width = Math.round(this.w * dpr);
       this.c.height = Math.round(this.h * dpr);
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -315,11 +330,11 @@
         c1 = { x: a.x + (b.x - p0.x) * T, y: a.y + (b.y - p0.y) * T };
         c2 = { x: b.x - (p3.x - a.x) * T, y: b.y - (p3.y - a.y) * T };
       }
-      const vib = this.audio.mid * 3.2;
+      const vib = this.quality === 'low' ? 0 : this.audio.mid * 3.2;
       const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
       const nx = -dy / len, ny = dx / len;
       const out = [];
-      const N = 22;
+      const N = this.quality === 'low' ? 12 : 22;
       for (let s = 0; s <= N; s++) {
         const u = s / N;
         const p = bez(a, c1, c2, b, u);
@@ -564,7 +579,7 @@
         const p = live[k];
         const born = L.still ? 1 : easeOutBack(clamp(since(k) / 0.35));
         const r = L.size * 0.55 * (1 + 0.08 * Math.sin(now * 0.004) + 0.5 * A.bass) * born;
-        if (!L.still) this.aura(p.x, p.y, L.size * 0.55, alpha * born);
+        if (!L.still && this.quality !== 'low') this.aura(p.x, p.y, L.size * 0.55, alpha * born);
         this.star(p.x, p.y, r, alpha, now * 0.0004);
         if (exit === 0) this.starPos = { x: p.x, y: p.y };
       }
@@ -622,7 +637,7 @@
     drawEmbers(now) {
       const { ctx } = this;
       const lv = this.audio.level;
-      if (lv < 0.05) return;
+      if (lv < 0.05 || this.quality === 'low') return;
       ctx.fillStyle = `rgb(${this.accent})`;
       for (const e of this.embers) {
         if (e.gate > lv * 1.3) continue;
