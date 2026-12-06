@@ -72,6 +72,7 @@
           <option value="constelacion">Constelación</option>
           <option value="vuelo">Vuelo (versos que vienen del fondo)</option>
           <option value="palabra">Palabra (una sola, enorme)</option>
+          <option value="busqueda">Búsqueda (la palabra resaltada en una página)</option>
         </select>
       </label>
       <label class="row">Trazo de la constelación
@@ -88,7 +89,15 @@
           <option value="pulso">Pulso</option>
         </select>
       </label>
-      <label class="row">Tipografía del modo Palabra
+      <label class="row">Página del modo Búsqueda
+        <select name="paper">
+          <option value="aleatorio">Aleatoria (cambia con cada canción)</option>
+          <option value="periodico">Periódico</option>
+          <option value="libro">Libro</option>
+          <option value="collage">Collage</option>
+        </select>
+      </label>
+      <label class="row">Tipografía de los modos Vuelo y Palabra
         <select name="wordFont">
           <option value="aleatorio">Aleatoria (cambia con cada canción)</option>
           <option value="marcador">Marcador</option>
@@ -179,6 +188,7 @@
   const MODE_KEY = 'nyxtra.mode';
   const STROKE_KEY = 'nyxtra.stroke';
   const FONT_KEY = 'nyxtra.wordFont';
+  const PAPER_KEY = 'nyxtra.paper';
   function readPref(key, demoParam) {
     if (DEMO && params.get(demoParam)) return params.get(demoParam);
     try { return localStorage.getItem(key) || 'aleatorio'; } catch { return 'aleatorio'; }
@@ -187,10 +197,11 @@
     mode: readPref(MODE_KEY, 'modo'),
     stroke: readPref(STROKE_KEY, 'trazo'),
     font: readPref(FONT_KEY, 'fuente'),
+    paper: readPref(PAPER_KEY, 'papel'),
   });
   sky.setPrefs(readPrefs());
   addEventListener('storage', (e) => {
-    if ([MODE_KEY, STROKE_KEY, FONT_KEY].includes(e.key)) sky.setPrefs(readPrefs());
+    if ([MODE_KEY, STROKE_KEY, FONT_KEY, PAPER_KEY].includes(e.key)) sky.setPrefs(readPrefs());
   });
 
   // ---------- Estado de reproducción ----------
@@ -739,7 +750,7 @@
     applyListSetting();
     listIndex = -2;
   };
-  for (const [name, key] of [['mode', MODE_KEY], ['stroke', STROKE_KEY], ['wordFont', FONT_KEY]]) {
+  for (const [name, key] of [['mode', MODE_KEY], ['stroke', STROKE_KEY], ['wordFont', FONT_KEY], ['paper', PAPER_KEY]]) {
     form[name].value = readPref(key, '');
     form[name].onchange = () => {
       try { localStorage.setItem(key, form[name].value); } catch {}
@@ -770,7 +781,7 @@
   addEventListener('storage', (e) => { if (e.key === OFFSET_KEY) offsetMs = readOffset(); });
 
   form.onchange = (e) => {
-    if (DEMO || ['offsetMs', 'blur', 'lyricsList', 'mode', 'stroke', 'wordFont'].includes(e.target.name)) return;
+    if (DEMO || ['offsetMs', 'blur', 'lyricsList', 'mode', 'stroke', 'wordFont', 'paper'].includes(e.target.name)) return;
     TAURI.core.invoke('set_settings', {
       settings: {
         enabled: form.enabled.checked,

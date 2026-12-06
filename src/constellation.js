@@ -33,8 +33,9 @@
   // otro en diagonal) con las palabras alternando arriba y abajo, para que
   // cada salto entre palabras se note; su efecto solo ondula los tramos.
   const ANGULAR = new Set(['electrica', 'cuerda', 'senal']);
-  const MODES = ['constelacion', 'vuelo', 'palabra'];
+  const MODES = ['constelacion', 'vuelo', 'palabra', 'busqueda'];
   const FONTS = ['marcador', 'grotesca'];
+  const PAPERS = ['periodico', 'libro', 'collage'];
 
   function rngFrom(seed) {
     let a = seed >>> 0;
@@ -99,6 +100,8 @@
       this.wordFont = 'marcador';
       this.modePref = 'aleatorio';
       this.fontPref = 'aleatorio';
+      this.paperPref = 'aleatorio';
+      this.paper = 'periodico'; // página del modo Búsqueda
       this.strokePref = 'aleatorio';
       this.warp = Array.from({ length: 110 }, (_, k) => {
         const r = rngFrom(900 + k);
@@ -182,7 +185,12 @@
     //  modo:  'aleatorio' | 'constelacion' | 'vuelo' | 'palabra'
     //  trazo: 'aleatorio' (cambia por estrofa) | uno de STYLES
     //  letra: 'aleatorio' | 'marcador' | 'grotesca' (la del modo Palabra)
-    setPrefs({ mode, stroke, font } = {}) {
+    setPrefs({ mode, stroke, font, paper } = {}) {
+      const pp = PAPERS.includes(paper) ? paper : 'aleatorio';
+      if (paper !== undefined && (pp !== this.paperPref || !this.prefsReady)) {
+        this.paperPref = pp;
+        this.paper = pp === 'aleatorio' ? this.pickRandom(PAPERS, this.paper) : pp;
+      }
       // Solo se vuelve a elegir si esa preferencia cambió (o es la primera vez).
       const m = MODES.includes(mode) ? mode : 'aleatorio';
       if (mode !== undefined && (m !== this.modePref || !this.prefsReady)) {
@@ -213,7 +221,7 @@
     }
 
     setMode(m) {
-      m = m === 'vuelo' || m === 'palabra' ? m : 'constelacion';
+      m = MODES.includes(m) ? m : 'constelacion';
       if (m === this.mode) return;
       this.mode = m;
       this.cache.clear();
@@ -291,6 +299,8 @@
       if (key && this.key) {
         if (this.modePref === 'aleatorio') this.setMode(this.pickRandom(MODES, this.mode));
         if (this.fontPref === 'aleatorio') this.setWordFont(this.pickRandom(FONTS, this.wordFont));
+        if (this.paperPref === 'aleatorio') this.paper = this.pickRandom(PAPERS, this.paper);
+        if (this.pages) this.pages.clear();
       }
       this.key = key;
       this.title = title || '';
@@ -493,7 +503,7 @@
         };
       });
 
-      const layout = { seed: hash(this.key + '|' + i), ecgBase: cy + amp * 0.45, items, pts, size, start, end, sung, still, style, shape, links: shape === 'cielo' ? this.skyLinks(pts, size) : [] };
+      const layout = { index: i, seed: hash(this.key + '|' + i), ecgBase: cy + amp * 0.45, items, pts, size, start, end, sung, still, style, shape, links: shape === 'cielo' ? this.skyLinks(pts, size) : [] };
       this.cache.set(i, layout);
       return layout;
     }
@@ -899,6 +909,7 @@
     // ---------- Dibujo de un verso ----------
     drawLayout(L, t, alpha, now, exit = 0) {
       if (alpha <= 0.01) return;
+      if (this.mode === 'busqueda') return this.drawSearch(L, t, alpha, now, exit);
       if (this.mode === 'vuelo' || (this.mode === 'palabra' && L.still)) return this.drawFlight(L, t, alpha, now, exit);
       if (this.mode === 'palabra') return this.drawSingle(L, t, alpha, now, exit);
       const { ctx } = this;
@@ -1612,6 +1623,439 @@
       ctx.globalCompositeOperation = 'source-over';
     }
 
+    // ---------- Modo búsqueda ----------
+    // Cada verso tiene su propia página (periódico, libro o collage) hecha con
+    // las palabras de la misma canción, y las del verso están escondidas en
+    // el texto, en orden de lectura. La cámara empieza viendo la página entera
+    // y va a buscar cada palabra cuando se canta: la enfoca, la resalta y
+    // oscurece el resto. La página se pinta una vez a baja resolución, así al
+    // acercarse queda desenfocada (como poca profundidad de campo) y solo la
+    // palabra buscada se ve nítida, porque esa se dibuja encima en vivo.
+    searchFiller() {
+      if (this._fillerKey === this.key && this._filler) return this._filler;
+      const pool = [];
+      for (const L of this.lines) for (const w of (L.text || '').split(/\s+/)) {
+        const c = w.replace(/[()"“”¿?¡!]/g, '');
+        if (c.length > 1) pool.push(c);
+      }
+      const generic = ['noche', 'luz', 'ciudad', 'tiempo', 'calle', 'sueño', 'mar', 'voz', 'silencio',
+        'camino', 'fuego', 'cielo', 'ritmo', 'hora', 'viento', 'lluvia', 'memoria', 'sombra', 'canción',
+        'ventana', 'estrella', 'río', 'eco', 'latido', 'mañana', 'frío', 'verano', 'distancia', 'mirada'];
+      while (pool.length < 60) pool.push(...generic);
+      this._filler = pool;
+      this._fillerKey = this.key;
+      return pool;
+    }
+
+    searchPage(L) {
+      if (!this.pages) this.pages = new Map();
+      const key = `${L.seed}|${this.paper}|${this.w}x${this.h}|${this.dpr}`;
+      let pg = this.pages.get(key);
+      if (pg) { this.pages.delete(key); this.pages.set(key, pg); return pg; }
+      pg = this.buildPage(L);
+      this.pages.set(key, pg);
+      while (this.pages.size > 4) this.pages.delete(this.pages.keys().next().value);
+      return pg;
+    }
+
+    buildPage(L) {
+      const W = this.w, H = this.h;
+      const PW = Math.round(W * 1.3), PH = Math.round(H * 1.3);
+      const style = this.paper;
+      const SERIF = 'Georgia, "Noto Serif", "DejaVu Serif", "Times New Roman", serif';
+      const fs = clamp(W * 0.0155, 13, 30);
+      const c = document.createElement('canvas');
+      const q = Math.min(this.dpr || 1, 1.25);
+      c.width = Math.ceil(PW * q);
+      c.height = Math.ceil(PH * q);
+      const g = c.getContext('2d');
+      g.scale(q, q);
+      const rng = rngFrom(L.seed ^ 0xbeef);
+      const targets = L.items.map((it) => it.word);
+      const n = targets.length;
+
+      // ---- Papel y cabecera ----
+      const speckle = (count, rgba) => {
+        g.fillStyle = rgba;
+        for (let i = 0; i < count; i++) g.fillRect(rng() * PW, rng() * PH, 1 + rng() * 1.5, 1 + rng() * 1.5);
+      };
+      let regions, tokenStyle, lh, rowMode = false;
+      const m = PW * 0.05;
+      if (style === 'periodico') {
+        g.fillStyle = '#e6dfcf';
+        g.fillRect(0, 0, PW, PH);
+        speckle(2500, 'rgba(60,50,30,0.06)');
+        g.fillStyle = '#26221d';
+        g.textAlign = 'center';
+        g.textBaseline = 'alphabetic';
+        g.font = `bold ${fs * 3.4}px ${SERIF}`;
+        g.fillText('EL ECO NOCTURNO', PW / 2, m + fs * 3);
+        g.fillRect(m, m + fs * 3.9, PW - 2 * m, 2);
+        g.font = `italic ${fs * 0.95}px ${SERIF}`;
+        g.fillText('Edición de medianoche · Música · Letras · Ciudad', PW / 2, m + fs * 5.1);
+        g.fillRect(m, m + fs * 5.7, PW - 2 * m, 1);
+        let hs = fs * 2.6;
+        const head = (this.title || 'Sin título').toLocaleUpperCase('es');
+        g.font = `bold ${hs}px ${SERIF}`;
+        const hw = g.measureText(head).width;
+        if (hw > PW - 2 * m) { hs *= (PW - 2 * m) / hw; g.font = `bold ${hs}px ${SERIF}`; }
+        g.fillText(head, PW / 2, m + fs * 6.6 + hs);
+        const top = m + fs * 7.8 + hs;
+        const cols = 4, gap = fs * 1.4;
+        const cw = (PW - 2 * m - gap * (cols - 1)) / cols;
+        regions = Array.from({ length: cols }, (_, k) => ({ x: m + k * (cw + gap), y: top, w: cw, h: PH - top - m }));
+        g.fillStyle = 'rgba(38,34,29,0.35)';
+        for (let k = 1; k < cols; k++) g.fillRect(m + k * (cw + gap) - gap / 2, top, 1, PH - top - m);
+        tokenStyle = () => ({ font: `${fs}px ${SERIF}`, size: fs, ink: '#2a2622' });
+        lh = fs * 1.35;
+      } else if (style === 'libro') {
+        g.fillStyle = '#ede2c9';
+        g.fillRect(0, 0, PW, PH);
+        const vg = g.createRadialGradient(PW / 2, PH / 2, PH * 0.3, PW / 2, PH / 2, PW * 0.75);
+        vg.addColorStop(0, 'rgba(90,60,20,0)');
+        vg.addColorStop(1, 'rgba(90,60,20,0.25)');
+        g.fillStyle = vg;
+        g.fillRect(0, 0, PW, PH);
+        speckle(1800, 'rgba(80,60,30,0.07)');
+        const bs = fs * 1.3;
+        const mx = PW * 0.14, my = PH * 0.09;
+        g.fillStyle = '#4a3f30';
+        g.textAlign = 'center';
+        g.font = `italic ${bs * 0.8}px ${SERIF}`;
+        g.fillText(this.title || '', PW / 2, my * 0.7);
+        g.fillText(String(17 + Math.floor(rng() * 280)), PW / 2, PH - my * 0.45);
+        regions = [{ x: mx, y: my, w: PW - 2 * mx, h: PH - 2 * my }];
+        tokenStyle = () => ({ font: `${bs}px ${SERIF}`, size: bs, ink: '#2e271d' });
+        lh = bs * 1.55;
+      } else {
+        // Collage: palabras recortadas de revistas pegadas sobre un tablero.
+        g.fillStyle = '#16121d';
+        g.fillRect(0, 0, PW, PH);
+        for (let i = 0; i < 14; i++) {
+          g.save();
+          g.translate(rng() * PW, rng() * PH);
+          g.rotate((rng() - 0.5) * 0.5);
+          g.fillStyle = `rgba(235,225,205,${0.04 + rng() * 0.06})`;
+          g.fillRect(-PW * 0.12, -PH * 0.08, PW * (0.1 + rng() * 0.2), PH * (0.08 + rng() * 0.14));
+          g.restore();
+        }
+        const fonts = [
+          (s) => `900 ${s}px "Inter Tight", ${FONT}`,
+          (s) => `400 ${s}px "Permanent Marker", ${FONT}`,
+          (s) => `bold ${s}px ${SERIF}`,
+          (s) => `italic ${s}px ${SERIF}`,
+          (s) => `bold ${s}px "Courier New", "DejaVu Sans Mono", monospace`,
+          (s) => `800 ${s}px ${FONT}`,
+        ];
+        const chips = ['#f3efe6', '#e8dfc4', '#fff1a0', '#ffd0dc', '#cfe6ff', '#1e1b22', '#d8d2c8', '#f7f7f7'];
+        tokenStyle = (r) => {
+          const s = fs * (1.15 + r() * 0.95);
+          const chip = chips[Math.floor(r() * chips.length)];
+          return {
+            font: fonts[Math.floor(r() * fonts.length)](s), size: s, chip,
+            ink: chip === '#1e1b22' ? '#f4f0ea' : r() < 0.15 ? '#b3122e' : '#141216',
+            rot: (r() - 0.5) * 0.16,
+          };
+        };
+        regions = [{ x: m, y: m, w: PW - 2 * m, h: PH - 2 * m }];
+        lh = fs * 3.1;
+        rowMode = true;
+      }
+
+      // ---- Texto de relleno (determinista) ----
+      const filler = this.searchFiller();
+      const joins = ['de', 'la', 'el', 'que', 'y', 'en', 'un', 'una', 'los', 'las', 'por', 'con', 'se', 'del', 'al', 'como', 'más', 'pero', 'sin', 'sobre', 'entre', 'hasta'];
+      const makeTokens = (count) => {
+        const r = rngFrom(L.seed ^ 0x51a7);
+        const out = [];
+        let sinceStop = 0, cap = true;
+        for (let i = 0; i < count; i++) {
+          let w = r() < 0.42 ? joins[Math.floor(r() * joins.length)] : filler[Math.floor(r() * filler.length)];
+          w = w.toLowerCase();
+          if (cap) { w = w.charAt(0).toUpperCase() + w.slice(1); cap = false; }
+          sinceStop++;
+          if (sinceStop > 6 && r() < 0.16) { w += r() < 0.6 ? '.' : ','; if (w.endsWith('.')) { cap = true; sinceStop = 0; } }
+          out.push(w);
+        }
+        return out;
+      };
+
+      // ---- Composición en columnas / filas ----
+      const layout = (tokens) => {
+        const placed = [];
+        const r = rngFrom(L.seed ^ 0x77);
+        let ri = 0, x = regions[0].x, y = regions[0].y + lh;
+        for (let i = 0; i < tokens.length; i++) {
+          const st = tokenStyle(r);
+          g.font = st.font;
+          const tw = g.measureText(tokens[i]).width;
+          const pad = rowMode ? st.size * 0.3 : 0;
+          const bw = tw + pad * 2;
+          const space = rowMode ? fs * 0.5 : st.size * 0.3;
+          const R = regions[ri];
+          if (x + bw > R.x + R.w && x > R.x) { x = R.x; y += lh; }
+          if (y > R.y + R.h) {
+            ri++;
+            if (ri >= regions.length) break;
+            x = regions[ri].x; y = regions[ri].y + lh;
+          }
+          placed.push({ text: tokens[i], x, y, w: bw, tw, pad, ...st });
+          x += bw + space;
+        }
+        return placed;
+      };
+
+      let placed = layout(makeTokens(4000));
+      const cap = placed.length;
+      // Las palabras del verso, repartidas en orden por toda la página.
+      let slots = [];
+      let tokens;
+      for (let f = 1; f > 0.3; f *= 0.8) {
+        slots = targets.map((_, k) => Math.floor(cap * (0.06 + 0.86 * f * (k + 0.5) / n) + (rng() - 0.5) * cap * 0.03));
+        for (let k = 1; k < n; k++) if (slots[k] <= slots[k - 1]) slots[k] = slots[k - 1] + 1;
+        tokens = makeTokens(4000);
+        slots.forEach((s, k) => { tokens[s] = targets[k]; });
+        placed = layout(tokens);
+        if (slots[n - 1] < placed.length) break;
+      }
+
+      // ---- Pintar ----
+      g.textAlign = 'left';
+      g.textBaseline = 'alphabetic';
+      for (const p of placed) {
+        g.font = p.font;
+        if (rowMode) {
+          g.save();
+          g.translate(p.x + p.w / 2, p.y - p.size * 0.32);
+          g.rotate(p.rot);
+          g.fillStyle = 'rgba(0,0,0,0.35)';
+          g.fillRect(-p.w / 2 + 3, -p.size * 0.62 + 4, p.w, p.size * 1.24);
+          g.fillStyle = p.chip;
+          g.fillRect(-p.w / 2, -p.size * 0.62, p.w, p.size * 1.24);
+          g.fillStyle = p.ink;
+          g.textAlign = 'center';
+          g.textBaseline = 'middle';
+          g.fillText(p.text, 0, 0);
+          g.restore();
+        } else {
+          g.fillStyle = p.ink;
+          g.fillText(p.text, p.x, p.y);
+        }
+      }
+
+      const found = slots.map((s) => placed[Math.min(s, placed.length - 1)]).map((p) => ({
+        ...p,
+        cx: p.x + p.w / 2,
+        cy: p.y - p.size * 0.32,
+        hl: (rng() - 0.5) * 0.05, // inclinación del subrayado
+      }));
+      return { canvas: c, PW, PH, targets: found, rot: (rng() - 0.5) * 0.05, style };
+    }
+
+    blurredPage(pg) {
+      if (pg.blurred) return pg.blurred;
+      // Reducir por pasos y volver a ampliar da un desenfoque suave y barato.
+      let src = pg.canvas;
+      for (const f of [0.5, 0.25, 0.12]) {
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(pg.PW * f));
+        c.height = Math.max(1, Math.round(pg.PH * f));
+        const g = c.getContext('2d');
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(src, 0, 0, c.width, c.height);
+        src = c;
+      }
+      const up = document.createElement('canvas');
+      up.width = Math.round(pg.PW * 0.25);
+      up.height = Math.round(pg.PH * 0.25);
+      const ug = up.getContext('2d');
+      ug.imageSmoothingQuality = 'high';
+      ug.drawImage(src, 0, 0, up.width, up.height);
+      pg.blurred = up;
+      return up;
+    }
+
+    // Cámara: vista de la página entera al empezar el verso y luego un viaje
+    // a cada palabra cuando se canta (se aleja un poco a mitad del camino,
+    // como quien busca con la mirada).
+    searchCamera(L, pg, t, now) {
+      const W = this.w, H = this.h;
+      const Zout = Math.max(W / pg.PW, H / pg.PH) * 1.06;
+      const over = { x: pg.PW / 2, y: pg.PH / 2, Z: Zout };
+      if (L.still) return { ...over, Z: Zout * (1.04 + 0.03 * Math.sin(now * 0.0003)) };
+      const zin = (P) => Math.min((H * 0.085) / P.size, (W * 0.55) / P.w);
+      // Cada viaje dura como mucho TRAVEL segundos y acaba justo cuando se
+      // canta la palabra; el resto del tiempo la cámara se queda en ella.
+      const TRAVEL = 0.34;
+      const kf = [{ t: L.start - 0.05, ...over }];
+      L.items.forEach((it, k) => {
+        const P = pg.targets[k];
+        const prev = kf[kf.length - 1].t;
+        // La primera palabra deja ver un instante la página entera.
+        const earliest = k === 0 ? L.start + 0.5 : prev + 0.2;
+        kf.push({ t: Math.max(it.t - 0.04, earliest), x: P.cx, y: P.cy, Z: zin(P) });
+      });
+      if (t <= kf[0].t) return over;
+      for (let j = 1; j < kf.length; j++) {
+        const a = kf[j - 1], b = kf[j];
+        if (t < b.t) {
+          const t0 = Math.max(a.t, b.t - (j === 1 ? 0.45 : TRAVEL));
+          if (t < t0) return { x: a.x, y: a.y, Z: a.Z };
+          const e = easeInOut(clamp((t - t0) / (b.t - t0)));
+          const dist = Math.hypot(b.x - a.x, b.y - a.y) / W;
+          const dip = 1 - Math.min(0.5, dist * 0.9) * Math.sin(Math.PI * e);
+          return {
+            x: a.x + (b.x - a.x) * e,
+            y: a.y + (b.y - a.y) * e,
+            Z: Math.exp(Math.log(a.Z) + (Math.log(b.Z) - Math.log(a.Z)) * e) * dip,
+          };
+        }
+      }
+      const last = kf[kf.length - 1];
+      return { x: last.x, y: last.y, Z: last.Z * (1 + Math.min(0.06, (t - last.t) * 0.015)) };
+    }
+
+    drawSearch(L, t, alpha, now, exit, hold) {
+      const { ctx } = this;
+      const W = this.w, H = this.h;
+      // Verso vacío (pausa): se queda la página anterior y la cámara se aleja
+      // despacio para verla entera.
+      if (!hold && !L.still && L.items.length === 1 && L.items[0].word === '♪') {
+        for (let j = L.index - 1; j >= 0; j--) {
+          const P = this.build(j);
+          if (!(P.items.length === 1 && P.items[0].word === '♪')) {
+            return this.drawSearch(P, t, alpha, now, exit, { since: L.start });
+          }
+        }
+        return;
+      }
+      const pg = this.searchPage(L);
+      let a = alpha * (1 - exit);
+      if (!L.still && exit === 0 && !hold) a *= clamp((t - L.start + 0.05) / 0.35);
+      if (a <= 0.01) return;
+      let cam = this.searchCamera(L, pg, t, now);
+      if (hold) {
+        const Zout = Math.max(W / pg.PW, H / pg.PH) * 1.06;
+        const e = easeInOut(clamp((t - hold.since) / 2.2));
+        const c0 = this.searchCamera(L, pg, hold.since, now);
+        cam = {
+          x: c0.x + (pg.PW / 2 - c0.x) * e,
+          y: c0.y + (pg.PH / 2 - c0.y) * e,
+          Z: Math.exp(Math.log(c0.Z) + (Math.log(Zout) - Math.log(c0.Z)) * e),
+        };
+      }
+      const fy = H * this.cyFrac;
+
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.translate(W / 2, fy);
+      ctx.scale(cam.Z, cam.Z);
+      ctx.rotate(pg.rot);
+      ctx.translate(-cam.x, -cam.y);
+      ctx.drawImage(pg.canvas, 0, 0, pg.PW, pg.PH);
+      // Desenfoque: una copia muy reducida de la página (al ampliarla queda
+      // borrosa) que aparece cuanto más cerca está la cámara.
+      const Zout = Math.max(W / pg.PW, H / pg.PH) * 1.06;
+      const blur = pg.style === 'collage' ? clamp((cam.Z / Zout - 1.1) / 0.9) : clamp((cam.Z / Zout - 1.3) / 1.6);
+      if (blur > 0.02 && this.quality !== 'low') {
+        ctx.globalAlpha = a * blur * 0.9;
+        ctx.drawImage(this.blurredPage(pg), 0, 0, pg.PW, pg.PH);
+        ctx.globalAlpha = a;
+      }
+
+      // Palabras ya encontradas: resaltadas y nítidas encima de la página.
+      let cur = -1;
+      L.items.forEach((it, k) => { if (L.still || t >= it.t - 0.06) cur = k; });
+      const hiCol = pg.style === 'libro' ? 'rgba(255,196,120,0.85)' : 'rgba(255,226,70,0.9)';
+      for (let k = 0; k <= cur; k++) {
+        const P = pg.targets[k];
+        const h = L.still ? 1 : clamp((t - L.items[k].t + 0.06) / 0.28);
+        const isCur = k === cur;
+        ctx.save();
+        ctx.translate(P.cx, P.cy);
+        if (pg.style === 'collage') {
+          // El recorte se levanta y se tiñe del color del fondo.
+          const lift = 1 + 0.32 * easeOutBack(h) * (isCur ? 1 : 0.35);
+          ctx.rotate(P.rot * (1 - 0.5 * h));
+          ctx.scale(lift, lift);
+          ctx.globalAlpha = a * 0.5;
+          ctx.fillStyle = '#000';
+          ctx.fillRect(-P.w / 2 + 5, -P.size * 0.62 + 7, P.w, P.size * 1.24);
+          ctx.globalAlpha = a;
+          if (isCur && this.quality !== 'low') this.glow(0, 0, P.w * 0.9, 0.5 * a * h, true);
+          ctx.fillStyle = h > 0.3 ? this.brightAccent() : P.chip;
+          ctx.fillRect(-P.w / 2, -P.size * 0.62, P.w, P.size * 1.24);
+          if (isCur) {
+            ctx.strokeStyle = `rgba(255,255,255,${0.9 * h})`;
+            ctx.lineWidth = Math.max(2, P.size * 0.06);
+            ctx.strokeRect(-P.w / 2 - 3, -P.size * 0.62 - 3, P.w + 6, P.size * 1.24 + 6);
+          }
+          ctx.fillStyle = '#111';
+          ctx.font = P.font;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(P.text, 0, 0);
+        } else {
+          // Subrayado de rotulador que se pasa de izquierda a derecha.
+          ctx.rotate(P.hl);
+          const padX = P.size * 0.18;
+          const ww = (P.w + padX * 2) * easeOut(h);
+          ctx.globalAlpha = a * (isCur ? 1 : 0.75);
+          ctx.fillStyle = hiCol;
+          ctx.fillRect(-P.w / 2 - padX, -P.size * 0.5, ww, P.size * 0.92);
+          ctx.globalAlpha = a * 0.35 * (isCur ? 1 : 0.75);
+          ctx.fillRect(-P.w / 2 - padX + 2, -P.size * 0.42, ww - 3, P.size * 0.8);
+          ctx.rotate(-P.hl);
+          ctx.globalAlpha = a;
+          ctx.fillStyle = '#120f0a';
+          ctx.font = P.font;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'alphabetic';
+          ctx.fillText(P.text, -P.w / 2 + P.pad, P.y - P.cy);
+        }
+        ctx.restore();
+      }
+      // Dónde quedó la palabra actual en pantalla (para el foco).
+      const M = ctx.getTransform();
+      ctx.restore();
+
+      const dpr = this.dpr || 1;
+      let fx = W / 2, fyy = fy, fr = W * 0.12;
+      if (cur >= 0) {
+        const P = pg.targets[cur];
+        const p = M.transformPoint(new DOMPoint(P.cx, P.cy));
+        fx = p.x / dpr; fyy = p.y / dpr;
+        fr = (P.w * cam.Z) * 0.7;
+      }
+      // Foco: todo lo demás se oscurece, más lejos más oscuro.
+      const focusA = cur >= 0 ? 0.72 : 0.45;
+      const gr = ctx.createRadialGradient(fx, fyy, Math.max(20, fr), fx, fyy, Math.max(W, H) * 0.6);
+      gr.addColorStop(0, 'rgba(6,5,12,0)');
+      gr.addColorStop(1, `rgba(6,5,12,${focusA})`);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = gr;
+      ctx.fillRect(0, 0, W, H);
+      // Arriba más oscuro para que el reloj se lea sobre el papel.
+      const top = ctx.createLinearGradient(0, 0, 0, H * 0.3);
+      top.addColorStop(0, 'rgba(6,5,12,0.6)');
+      top.addColorStop(1, 'rgba(6,5,12,0)');
+      ctx.fillStyle = top;
+      ctx.fillRect(0, 0, W, H * 0.3);
+      const bot = ctx.createLinearGradient(0, H * 0.7, 0, H);
+      bot.addColorStop(0, 'rgba(6,5,12,0)');
+      bot.addColorStop(1, 'rgba(6,5,12,0.6)');
+      ctx.fillStyle = bot;
+      ctx.fillRect(0, H * 0.7, W, H * 0.3);
+      ctx.globalAlpha = 1;
+      if (cur >= 0) this.starPos = { x: fx, y: fyy };
+
+      // Deja lista la página del verso siguiente para que no haya tirón.
+      if (!hold && !L.still && exit === 0 && L.index != null && t > L.start + 0.6) {
+        const nextL = L.index + 1 < this.lines.length ? this.build(L.index + 1) : null;
+        if (nextL) this.searchPage(nextL);
+      }
+    }
+
     // Campo de estrellas en velocidad de curvatura: rayas que salen del punto
     // de fuga. Va más rápido con el volumen, da un tirón con cada golpe y
     // acelera en las partes sin letra.
@@ -1900,7 +2344,7 @@
       this.drawTwinkles(now);
       this.drawEmbers(now);
       this.drawBursts(now);
-      if (!this.key) { if (this.mode !== 'constelacion') this.drawWarp(now, 0); return; }
+      if (!this.key) { if (this.mode === 'vuelo' || this.mode === 'palabra') this.drawWarp(now, 0); return; }
       this.drawEq();
 
       // ¿Toca que la constelación la escriba la música? Cuando la canción no
@@ -1929,7 +2373,8 @@
       this.lastDraw = now;
       this.instAlpha = clamp(this.instAlpha + (want ? dt / 0.8 : -dt / 0.5));
       if (!want && this.instAlpha === 0) this.inst = null; // la próxima pausa empieza de cero
-      if (this.mode !== 'constelacion') this.drawWarp(now, this.instAlpha);
+      if (this.mode === 'vuelo' || this.mode === 'palabra') this.drawWarp(now, this.instAlpha);
+      else if (this.mode === 'busqueda') { /* en las pausas la página se desvanece y queda el cielo */ }
       else this.drawInstrumental(now, this.instAlpha);
       const textAlpha = 1 - this.instAlpha;
 
