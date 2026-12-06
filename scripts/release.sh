@@ -57,12 +57,14 @@ def changelog(t):
             if base else f"[{version}]: https://github.com/riveoca/nyxtra/releases/tag/v{version}")
     return t.rstrip("\n") + "\n" + link + "\n"
 edit("CHANGELOG.md", changelog)
+for readme in ("README.md", "README.en.md"):
+    edit(readme, lambda t: re.sub(r"Nyxtra_\d+\.\d+\.\d+_", f"Nyxtra_{version}_", t))
 EOF
 
 # Mantener Cargo.lock al día con la versión nueva.
 (cd src-tauri && cargo update -p nyxtra --offline >/dev/null 2>&1 || true)
 
-git add package.json package-lock.json src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/tauri.conf.json CHANGELOG.md
+git add package.json package-lock.json src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/tauri.conf.json CHANGELOG.md README.md README.en.md
 git commit -m "chore(release): v$version"
 git tag -a "v$version" -m "Nyxtra v$version"
 
