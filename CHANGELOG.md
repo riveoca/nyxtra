@@ -7,6 +7,19 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Corregido
+
+- Windows: la interfaz iba muy lenta porque la portada (una imagen de cientos de KB) se reenviaba
+  a la ventana 2,5 veces por segundo. Ahora se envía una sola vez por canción.
+- Windows: si la app publica la portada un poco después de empezar la canción, ahora también se
+  muestra.
+
+### Cambiado
+
+- El lienzo limita su resolución en pantallas grandes o con escalado alto.
+- Calidad automática: si el equipo no llega a ~40 fps, se reduce la resolución y se quitan los
+  efectos más caros (aura, motas, vibración de las líneas y animación del fondo).
+
 ## [1.0.1] - 2026-12-05
 
 ### Corregido
