@@ -26,7 +26,9 @@
   //  electrica un rayo que chisporrotea entre estrellas; más nervioso con más volumen
   //  cuerda   cuerda de guitarra tensada: se "pulsa" al llegar cada palabra y vibra
   //  senal    onda de osciloscopio que recorre el trazo, más alta con más volumen
-  const STYLES = ['fluida', 'arcos', 'estelar', 'punteada', 'hilo', 'electrica', 'cuerda', 'senal'];
+  //  pulso    electrocardiograma: línea base plana y cada palabra es un latido,
+  //           con la estrella en la punta del pico
+  const STYLES = ['fluida', 'arcos', 'estelar', 'punteada', 'hilo', 'electrica', 'cuerda', 'senal', 'pulso'];
   // Estos tres van sobre un zigzag de ángulos rectos (un tramo horizontal y
   // otro en diagonal) con las palabras alternando arriba y abajo, para que
   // cada salto entre palabras se note; su efecto solo ondula los tramos.
@@ -254,7 +256,7 @@
           prevStyle = stanzaStyle = style;
           // Forma: el estilo estelar siempre como constelación real; los
           // demás, una de cada dos estrofas aprox. (también fija por estribillo).
-          stanzaShape = ANGULAR.has(style) ? 'onda'
+          stanzaShape = ANGULAR.has(style) || style === 'pulso' ? 'onda'
             : style === 'estelar' || hash(text + '#forma') % 2 === 0 ? 'cielo' : 'onda';
           openers.add(text);
           opener = text;
@@ -314,7 +316,9 @@
       let sign = rng() < 0.5 ? 1 : -1;
       const pts = shape === 'cielo' && n > 2 ? this.skyPoints(toks, rng, size, cy, amp) : toks.map((tk, k) => {
         sign = -sign;
-        let y = style === 'estelar' || ANGULAR.has(style)
+        let y = style === 'pulso'
+          ? cy - amp * (0.35 + rng() * 0.45)
+          : style === 'estelar' || ANGULAR.has(style)
           ? cy + sign * amp * (ANGULAR.has(style) ? 0.4 + rng() * 0.5 : 0.25 + rng() * 0.6)
           : cy + Math.sin(wavePhase + k * waveFreq) * amp * (style === 'arcos' ? 0.55 : 0.75) + (rng() - 0.5) * amp * 0.35;
         if (tk.bg) y = clamp(y + (y < cy ? -1 : 1) * amp * 0.55, cy - amp * 1.35, cy + amp * 1.35);
@@ -359,7 +363,7 @@
         };
       });
 
-      const layout = { seed: hash(this.key + '|' + i), items, pts, size, start, end, sung, still, style, shape, links: shape === 'cielo' ? this.skyLinks(pts, size) : [] };
+      const layout = { seed: hash(this.key + '|' + i), ecgBase: cy + amp * 0.45, items, pts, size, start, end, sung, still, style, shape, links: shape === 'cielo' ? this.skyLinks(pts, size) : [] };
       this.cache.set(i, layout);
       return layout;
     }
@@ -429,6 +433,7 @@
     samples(live, k, style, now, age = 9, seed = 0) {
       const a = live[k - 1], b = live[k];
       if (ANGULAR.has(style)) return this.angularSamples(a, b, k, style, now, age, seed);
+      if (style === 'pulso') return this.ecgSamples(a, b, now, age);
       let c1, c2;
       if (style === 'estelar' || style === 'electrica' || style === 'cuerda') {
         c1 = { x: a.x + (b.x - a.x) / 3, y: a.y + (b.y - a.y) / 3 };
@@ -508,6 +513,49 @@
       ctx.stroke();
     }
 
+    // Electrocardiograma entre dos latidos. a y b son picos R (las palabras);
+    // entre ellos: bajada S, vuelta a la línea base, onda T, tramo plano,
+    // onda P, pequeña bajada Q y subida al pico de la palabra siguiente.
+    // Al llegar la palabra, su pico late más alto y luego se asienta.
+    ecgSamples(a, b, now, age) {
+      const A = this.audio;
+      const base = this.ecgBase != null ? this.ecgBase : Math.max(a.y, b.y) + 40;
+      const h = Math.max(12, base - Math.min(a.y, b.y));
+      const beat = 1 + 0.35 * Math.exp(-Math.max(0, age) * 3);
+      const bx = (u) => a.x + (b.x - a.x) * u;
+      const wave = 1 + 0.6 * A.level; // ondas P y T más altas con más volumen
+      const pts = [
+        [0, a.y],
+        [0.035, base + h * 0.28],               // S
+        [0.075, base],
+        [0.14, base - h * 0.1 * wave],          // T
+        [0.2, base - h * 0.14 * wave],
+        [0.26, base - h * 0.1 * wave],
+        [0.32, base],
+        [0.62, base],
+        [0.67, base - h * 0.07 * wave],         // P
+        [0.72, base],
+        [0.88, base],
+        [0.92, base + h * 0.12],                // Q
+        [1, base - (base - b.y) * beat],        // R: la palabra (late al llegar)
+      ];
+      // Más puntos en los tramos rectos para que el trazo avance a ritmo constante.
+      const out = [];
+      for (let i = 0; i < pts.length; i++) {
+        const [u, y] = pts[i];
+        if (i > 0) {
+          const [u0, y0] = pts[i - 1];
+          const steps = Math.max(1, Math.round(((u - u0) * Math.abs(b.x - a.x)) / 18));
+          for (let s = 1; s < steps; s++) {
+            const f = s / steps;
+            out.push({ x: bx(u0 + (u - u0) * f), y: y0 + (y - y0) * f });
+          }
+        }
+        out.push({ x: bx(u), y });
+      }
+      return out;
+    }
+
     // Nodo de palabra para los estilos angulares: un rombo pequeño que marca
     // dónde termina un tramo y empieza el siguiente.
     node(x, y, alpha) {
@@ -551,8 +599,8 @@
           if (fresh < 0.02) {
             d = 0;
           } else if (style === 'cuerda') {
-            d = env * Math.sin(now * 0.034 + k + leg) * (9 * pluck + 2 * A.mid * fresh)
-              + Math.sin(2 * Math.PI * u) * Math.sin(now * 0.051 + k * 2 + leg) * (3.5 * pluck);
+            d = env * Math.sin(now * 0.034 + k + leg) * (5 * pluck + 1 * A.mid * fresh)
+              + Math.sin(2 * Math.PI * u) * Math.sin(now * 0.051 + k * 2 + leg) * (1.8 * pluck);
           } else if (style === 'electrica') {
             if (s > 0 && s < N) d = (zap() - 0.5) * Math.min(len * 0.22, 20) * (0.7 + 0.8 * A.level) * fresh;
           } else if (style === 'senal') {
@@ -572,6 +620,7 @@
         return { glowA: 0.22 + 0.3 * A.level, glowW: 9 + 7 * A.bass, coreW: 1.6 + 0.6 * A.mid, coreA: 0.95 * f };
       }
       if (style === 'cuerda') return { glowA: 0.1 + 0.18 * A.level, glowW: 5 + 4 * A.bass, coreW: 1.1, coreA: 0.9 };
+      if (style === 'pulso') return { glowA: 0.16 + 0.24 * A.level, glowW: 6 + 5 * A.bass, coreW: 1.4 + 0.4 * A.mid, coreA: 0.92 };
       if (style === 'senal') return { glowA: 0.14 + 0.24 * A.level, glowW: 6 + 5 * A.bass, coreW: 1.2, coreA: 0.85 };
       if (style === 'punteada') return { glowA: 0.12 + 0.22 * A.level, glowW: 7 + 6 * A.bass, coreW: 2.2 + 0.8 * A.mid, coreA: 0.82 };
       return { glowA: 0.12 + 0.22 * A.level, glowW: 7 + 6 * A.bass, coreW: 1.3 + 0.6 * A.mid, coreA: 0.82 };
@@ -701,6 +750,7 @@
         ctx.translate(-this.w / 2, -this.h * this.cyFrac);
       }
 
+      this.ecgBase = L.ecgBase;
       // Trazos: los de la voz principal y, aparte, los que llevan a un coro.
       const main = [], echo = [], heads = [];
       for (let k = 1; k < L.items.length; k++) {
@@ -938,6 +988,7 @@
       ctx.lineJoin = 'round';
       ctx.beginPath();
       const tips = [], drawn = [];
+      this.ecgBase = null;
       for (let k = 1; k < live.length; k++) {
         const prog = clamp((now - I.stars[k].t) / (DRAW * 1000));
         const age = (now - I.stars[k].t) / 1000;
