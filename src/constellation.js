@@ -172,6 +172,10 @@
       this.note = '';
       this.status = 'loading';
       this.cache.clear();
+      this.trackAt = performance.now();
+      this.inst = null;
+      this.instCount = 0;
+      this.instAlpha = 0;
     }
 
     // lines: [{ start, text, words?: [{ text, t }] }]  (words = tiempos reales)
@@ -588,6 +592,7 @@
 
     // ---------- Música ----------
     onBeat(now) {
+      if (this.instActive) this.instAdd(now, this.audio.bass);
       const p = this.starPos || { x: this.w / 2, y: this.h * 0.57 };
       const rng = rngFrom(Math.floor(now));
       this.bursts.push({
@@ -595,6 +600,133 @@
         rays: Array.from({ length: 10 }, () => ({ ang: rng() * TAU, spd: 40 + rng() * 70, r: 0.7 + rng() })),
       });
       if (this.bursts.length > 6) this.bursts.shift();
+    }
+
+    // ---------- Modo instrumental ----------
+    // Sin letra (o en una pausa larga), la constelación la escribe la música:
+    // cada golpe añade una estrella y el trazo avanza hasta ella. Al juntar
+    // unas cuantas, se desvanece y empieza otra con el siguiente estilo.
+    instStart(now) {
+      this.instCount = (this.instCount || 0) + 1;
+      const rng = rngFrom(hash(this.key + '#' + this.instCount));
+      const W = this.w, H = this.h;
+      this.inst = {
+        rng,
+        style: STYLES[(hash(this.key) + this.instCount) % STYLES.length],
+        stars: [],
+        fadeAt: 0,
+        last: now,
+        x: W * (0.16 + rng() * 0.14),
+        y: H * (0.45 + rng() * 0.25),
+        ang: (rng() - 0.5) * 0.8,
+        max: 12 + Math.floor(rng() * 6),
+      };
+    }
+
+    instAdd(now, strength) {
+      const I = this.inst;
+      if (!I || I.fadeAt || now - I.last < 420) return; // como mucho ~2 estrellas por segundo
+      const W = this.w, H = this.h, rng = I.rng;
+      if (I.stars.length) {
+        I.ang += (rng() - 0.5) * 1.3;
+        // Cerca del borde, girar hacia el centro para no salirse.
+        const cx = W / 2, cy = H * 0.58;
+        const edge = Math.max(Math.abs(I.x - cx) / (W * 0.4), Math.abs(I.y - cy) / (H * 0.24));
+        if (edge > 0.75) {
+          const toC = Math.atan2(cy - I.y, cx - I.x);
+          const d = ((toC - I.ang + Math.PI) % TAU + TAU) % TAU - Math.PI;
+          I.ang += d * 0.6;
+        }
+        const step = Math.min(W, H) * (0.07 + rng() * 0.06) * (0.8 + strength * 0.5);
+        I.x += Math.cos(I.ang) * step;
+        I.y += Math.sin(I.ang) * step;
+      }
+      I.stars.push({ x: I.x, y: I.y, t: now, s: 0.6 + strength * 0.8, ph: rng() * TAU, drift: 2 + rng() * 3 });
+      I.last = now;
+      if (I.stars.length >= I.max) I.fadeAt = now + 2500;
+    }
+
+    drawInstrumental(now, alpha) {
+      if (alpha <= 0.01) return;
+      if (!this.inst) this.instStart(now);
+      let I = this.inst;
+      // Sin golpes claros (o sin audio), la música sigue escribiendo a su ritmo.
+      if (!I.fadeAt && now - I.last > (this.audio.level > 0.05 ? 1600 : 2200)) {
+        this.instAdd(now, 0.35 + this.audio.level * 0.5);
+      }
+      let a = alpha;
+      if (I.fadeAt && now > I.fadeAt) {
+        const f = 1 - (now - I.fadeAt) / 1200;
+        if (f <= 0) { this.instStart(now); return; }
+        a *= f;
+      }
+      if (!I.stars.length) return;
+      const { ctx } = this;
+      const A = this.audio;
+      const live = I.stars.map((p) => this.livePoint(p, now));
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      const tips = [], drawn = [];
+      for (let k = 1; k < live.length; k++) {
+        const prog = clamp((now - I.stars[k].t) / (DRAW * 1000));
+        const pts = this.samples(live, k, I.style, now);
+        const e = easeInOut(prog);
+        const h = this.trace(pts, e);
+        drawn.push({ pts, e });
+        if (prog < 1) tips.push(h);
+      }
+      ctx.strokeStyle = `rgba(${this.accent},${(0.12 + 0.22 * A.level) * a})`;
+      ctx.lineWidth = 7 + 6 * A.bass;
+      ctx.stroke();
+      if (I.style === 'punteada') ctx.setLineDash([0.1, 6]);
+      ctx.lineWidth = (I.style === 'punteada' ? 2.2 : 1.3) + 0.6 * A.mid;
+      ctx.strokeStyle = `rgba(255,255,255,${0.82 * a})`;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (I.style === 'hilo') {
+        ctx.beginPath();
+        for (const { pts, e } of drawn) {
+          this.trace(pts.map((p, s) => {
+            const q = pts[Math.min(pts.length - 1, s + 1)], r = pts[Math.max(0, s - 1)];
+            const dx = q.x - r.x, dy = q.y - r.y, l = Math.hypot(dx, dy) || 1;
+            return { x: p.x - (dy / l) * 6, y: p.y + (dx / l) * 6 };
+          }), e);
+        }
+        ctx.strokeStyle = `rgba(${this.accent},${0.45 * a})`;
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+      for (const h of tips) {
+        this.glow(h.x, h.y, 16 + 10 * A.bass, a);
+        this.glow(h.x, h.y, 5, a, true);
+      }
+
+      // Estrellas: las anteriores laten con los graves; la última brilla.
+      const lastK = live.length - 1;
+      live.forEach((p, k) => {
+        const st = I.stars[k];
+        const born = clamp((now - st.t) / 350);
+        if (k === lastK && !I.fadeAt) return;
+        this.glow(p.x, p.y, (7 + 7 * A.bass) * st.s, a * born * (0.5 + 0.4 * A.bass));
+        ctx.globalAlpha = a * born * 0.95;
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 1.6 * st.s, 0, TAU);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      });
+      if (!I.fadeAt) {
+        const p = live[lastK], st = I.stars[lastK];
+        const born = easeOutBack(clamp((now - st.t) / 350));
+        const r = 13 * st.s * (1 + 0.08 * Math.sin(now * 0.004) + 0.5 * A.bass) * born;
+        if (this.quality !== 'low') this.aura(p.x, p.y, 13 * st.s, a * born);
+        this.star(p.x, p.y, r, a, now * 0.0004);
+        this.starPos = { x: p.x, y: p.y };
+      }
+      ctx.restore();
     }
 
     drawBursts(now) {
@@ -690,26 +822,50 @@
       if (!this.key) return;
       this.drawEq();
 
+      // ¿Toca que la constelación la escriba la música? Cuando la canción no
+      // tiene letra (tras unos segundos mostrando el título) o en pausas
+      // largas entre versos (solos, intros, finales instrumentales).
+      const sinceTrack = now - (this.trackAt || now);
+      let want = false;
+      let i = -1;
       if (!this.lines.length) {
-        this.drawLayout(this.build(-1), t, 0.9, now);
-        if (this.status === 'none') this.drawNote('sin letra sincronizada');
+        want = this.status !== 'loading' && sinceTrack > 5000;
+      } else {
+        for (let k = 0; k < this.lines.length; k++) {
+          if (this.lines[k].start <= t) i = k; else break;
+        }
+        const next = this.lines[i + 1];
+        const untilNext = next ? next.start - t : Infinity;
+        if (i < 0) {
+          want = sinceTrack > 5000 && untilNext > 2;
+        } else {
+          const cur = this.build(i);
+          want = t > cur.start + cur.sung + 3 && untilNext > 2.5;
+        }
+      }
+      this.instActive = want;
+      const dt = Math.min(0.1, (now - (this.lastDraw || now)) / 1000);
+      this.lastDraw = now;
+      this.instAlpha = clamp(this.instAlpha + (want ? dt / 0.8 : -dt / 0.5));
+      if (!want && this.instAlpha === 0) this.inst = null; // la próxima pausa empieza de cero
+      this.drawInstrumental(now, this.instAlpha);
+      const textAlpha = 1 - this.instAlpha;
+
+      if (!this.lines.length) {
+        this.drawLayout(this.build(-1), t, 0.9 * textAlpha, now);
+        if (this.status === 'none' && sinceTrack < 8000) this.drawNote('sin letra · la constelación la escribe la música');
         return;
       }
 
-      let i = -1;
-      for (let k = 0; k < this.lines.length; k++) {
-        if (this.lines[k].start <= t) i = k; else break;
-      }
-
       if (i < 0) {
-        const fade = clamp((this.lines[0].start - t) / 0.6);
+        const fade = clamp((this.lines[0].start - t) / 0.6) * textAlpha;
         this.drawLayout(this.build(-1), t, 0.9 * fade, now, 1 - fade);
         return;
       }
 
       if (this.note) this.drawNote(this.note);
       const cur = this.build(i);
-      let a = clamp((t - cur.start + 0.15) / 0.3);
+      let a = clamp((t - cur.start + 0.15) / 0.3) * textAlpha;
       const restAfter = cur.start + cur.sung + 4;
       if (t > restAfter) a *= Math.max(0.35, 1 - (t - restAfter) / 2);
       const out = clamp((t - cur.start) / 0.8);
