@@ -164,12 +164,13 @@ body:not(.list-off) #clock { top: 4.5vh; }
   font-size: clamp(11px, 1.05vw, 15px);
   letter-spacing: 0.14em;
   text-transform: capitalize;
+  font-weight: 700;
   color: var(--muted);
   margin-bottom: 0.3em;
 }
 #time {
   font-size: clamp(52px, 8.5vw, 128px);
-  font-weight: 300;
+  font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
