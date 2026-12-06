@@ -76,6 +76,30 @@ fn data_dir() -> Option<PathBuf> {
     base.map(|b| b.join(IDENTIFIER))
 }
 
+/// Anota un mensaje en la salida de error y en `nyxtra.log` (en Windows no
+/// hay consola, así que el archivo es la única forma de saber qué pasó).
+/// Linux: ~/.local/share/io.github.riveoca.nyxtra/nyxtra.log
+/// Windows: %APPDATA%\\io.github.riveoca.nyxtra\\nyxtra.log
+fn log(msg: &str) {
+    use std::io::Write;
+    eprintln!("nyxtra: {msg}");
+    let Some(dir) = data_dir() else { return };
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("nyxtra.log");
+    // Que no crezca sin límite: al pasar de 512 KB se empieza de nuevo.
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 512 * 1024) {
+        let _ = std::fs::remove_file(&path);
+    }
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mode = std::env::args().nth(1).unwrap_or_else(|| "--settings".into());
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "[{secs}] [{mode}] {msg}");
+    }
+}
+
 fn load_settings() -> Settings {
     config_dir()
         .and_then(|d| std::fs::read_to_string(d.join("settings.json")).ok())
@@ -141,7 +165,7 @@ fn run_daemon() {
                     match spawn_self("--ambient-session") {
                         Ok(c) => child = Some(c),
                         Err(e) => {
-                            eprintln!("nyxtra: no se pudo abrir el modo ambiente: {e}");
+                            log(&format!("no se pudo abrir el modo ambiente: {e}"));
                             wait_activity = true;
                         }
                     }
@@ -195,7 +219,7 @@ fn open_settings_window(app: &AppHandle) {
             .min_inner_size(520.0, 360.0)
             .build()
         {
-            eprintln!("nyxtra: no se pudo abrir la ventana de ajustes: {e}");
+            log(&format!("no se pudo abrir la ventana de ajustes: {e}"));
         }
     });
 }
@@ -222,8 +246,20 @@ fn show_ambient(app: &AppHandle, a: &mut Ambient, auto: bool) {
             .focused(true)
             .build();
         match built {
-            Ok(w) => { let _ = w.set_focus(); }
-            Err(e) => eprintln!("nyxtra: no se pudo abrir el modo ambiente: {e}"),
+            Ok(w) => {
+                let _ = w.set_focus();
+                log(if auto { "modo ambiente abierto por inactividad" } else { "vista previa del modo ambiente" });
+            }
+            Err(e) => {
+                log(&format!("no se pudo abrir el modo ambiente: {e}"));
+                // try_lock: este código puede ejecutarse mientras otro tiene el candado.
+                if let Ok(mut a) = handle.state::<AppState>().ambient.try_lock() {
+                    a.visible = false;
+                }
+                if handle.state::<AppState>().mode == Mode::AmbientSession {
+                    handle.exit(1);
+                }
+            }
         }
     });
 }
@@ -251,11 +287,12 @@ fn close_ambient(app: &AppHandle, state: &AppState, a: &mut Ambient) {
     }
     a.visible = false;
     let lock = a.auto && state.settings.lock().unwrap().lock_on_exit;
+    log(if lock { "cerrando el modo ambiente y bloqueando la sesión" } else { "cerrando el modo ambiente" });
     let (app, mode) = (app.clone(), state.mode);
     std::thread::spawn(move || {
         if lock {
             if let Err(e) = Platform::new().lock() {
-                eprintln!("nyxtra: no se pudo bloquear la sesión: {e}");
+                log(&format!("no se pudo bloquear la sesión: {e}"));
             }
             // Esperamos a que la pantalla de bloqueo lo cubra todo.
             std::thread::sleep(Duration::from_millis(900));
@@ -362,10 +399,16 @@ fn set_settings(state: State<'_, AppState>, settings: Settings) {
 }
 
 /// Vista previa a mano desde los ajustes (no bloquea al salir).
+///
+/// Tiene que ser `async`: los comandos síncronos se ejecutan en el hilo
+/// principal y, en Windows, crear una ventana desde ahí bloquea toda la app
+/// (la ventana a pantalla completa se quedaba congelada encima de todo).
 #[tauri::command]
-fn open_ambient(app: AppHandle, state: State<'_, AppState>) {
+async fn open_ambient(app: AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
     let mut a = state.ambient.lock().unwrap();
     show_ambient(&app, &mut a, false);
+    Ok(())
 }
 
 /// La ventana del modo ambiente detectó ratón o teclado.
@@ -382,7 +425,7 @@ fn hide_ambient(app: AppHandle, state: State<'_, AppState>) {
 /// tirones). Solo se escribe en la salida de error del proceso.
 #[tauri::command]
 fn perf_report(window: tauri::Window, fps: f64, worst_ms: f64, long_frames: u32) {
-    eprintln!("[perf] {} fps={fps:.0} peor={worst_ms:.0}ms tirones={long_frames}", window.label());
+    log(&format!("[perf] {} fps={fps:.0} peor={worst_ms:.0}ms tirones={long_frames}", window.label()));
 }
 
 /// Cierra la ventana y el vigilante: el modo ambiente deja de funcionar
@@ -397,45 +440,88 @@ fn quit_app(app: AppHandle) {
 
 // ---------- Hilos de fondo de los modos con ventana ----------
 
+/// Hace un bucle en un hilo propio; si una vuelta entra en pánico, lo anota
+/// y sigue, en vez de dejar el hilo muerto en silencio.
+fn spawn_loop(name: &'static str, every: Duration, mut tick: impl FnMut() + Send + 'static) {
+    std::thread::spawn(move || loop {
+        if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut tick)) {
+            log(&format!("hilo {name}: error inesperado: {e:?}"));
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        std::thread::sleep(every);
+    });
+}
+
+thread_local! {
+    /// Cada hilo tiene su propia conexión con el sistema (D-Bus / WinRT).
+    static PLATFORM: std::cell::RefCell<Option<Platform>> = const { std::cell::RefCell::new(None) };
+}
+fn with_platform<R>(f: impl FnOnce(&mut Platform) -> R) -> R {
+    PLATFORM.with(|cell| f(cell.borrow_mut().get_or_insert_with(Platform::new)))
+}
+
+/// Momento (ms desde el arranque) en que se vio música sonando por última vez.
+static LAST_PLAYING_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+fn now_ms() -> u64 {
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
+
 fn spawn_watcher(app: AppHandle) {
-    std::thread::spawn(move || {
+    // 1) Qué suena. En Windows estas consultas pueden tardar o atascarse, por
+    //    eso van en su propio hilo y nunca bloquean el cierre del modo ambiente.
+    let app_media = app.clone();
+    spawn_loop("música", Duration::from_millis(400), move || {
+        let np = with_platform(|p| p.now_playing());
+        let _ = app_media.emit("now-playing", &np);
+        if np.as_ref().is_some_and(|p| p.status == "Playing") {
+            LAST_PLAYING_MS.store(now_ms().max(1), Ordering::Relaxed);
+        }
+    });
+
+    // 2) Guardián del modo ambiente: solo mira la actividad del usuario (una
+    //    llamada del sistema que no se bloquea) y cierra la ventana. No depende
+    //    de que la página web responda.
+    spawn_loop("guardián", Duration::from_millis(150), move || {
         let state = app.state::<AppState>();
-        let mut plat = Platform::new();
-        let mut last_playing = Instant::now();
+        let s = state.settings.lock().unwrap().clone();
 
-        loop {
-            let np = plat.now_playing();
-            let _ = app.emit("now-playing", &np);
-            if np.as_ref().is_some_and(|p| p.status == "Playing") {
-                last_playing = Instant::now();
-            }
-            let s = state.settings.lock().unwrap().clone();
-
-            let visible = {
-                let mut a = state.ambient.lock().unwrap();
-                if a.visible {
-                    if let Some(idle_ms) = plat.idle_ms() {
-                        if idle_ms >= 1500 {
+        let visible = {
+            let mut a = state.ambient.lock().unwrap();
+            if a.visible {
+                let shown = a.shown_at.elapsed();
+                let idle_ms = with_platform(|p| p.idle_ms());
+                if a.auto {
+                    // Abierto por inactividad: se "arma" cuando el usuario
+                    // lleva un rato quieto y cualquier actividad lo cierra.
+                    if let Some(idle) = idle_ms {
+                        if idle >= 1500 {
                             a.armed = true;
                         }
-                        if a.armed && idle_ms < 600 && a.shown_at.elapsed() > Duration::from_millis(1500) {
+                        if a.armed && idle < 600 && shown > Duration::from_millis(1500) {
                             close_ambient(&app, &state, &mut a);
                         }
                     }
+                } else {
+                    // Vista previa a mano: cualquier actividad pasado un
+                    // momento la cierra, y como máximo dura 2 minutos.
+                    let active = idle_ms.is_some_and(|i| i < 500);
+                    if (active && shown > Duration::from_millis(1500)) || shown > Duration::from_secs(120) {
+                        close_ambient(&app, &state, &mut a);
+                    }
                 }
-                a.visible
-            };
+            }
+            a.visible
+        };
 
-            // Pantalla encendida mientras haya música en el modo ambiente. Si
-            // la música lleva 2 minutos parada, el sistema apaga y bloquea
-            // como siempre.
-            plat.keep_awake(visible && s.keep_screen_on && last_playing.elapsed() < Duration::from_secs(120));
+        // Pantalla encendida mientras haya música en el modo ambiente. Si la
+        // música lleva 2 minutos parada, el sistema apaga y bloquea como siempre.
+        let last = LAST_PLAYING_MS.load(Ordering::Relaxed);
+        let recent_music = last > 0 && now_ms().saturating_sub(last) < 120_000;
+        with_platform(|p| p.keep_awake(visible && s.keep_screen_on && recent_music));
 
-            let settings_open = app.get_webview_window("settings").is_some_and(|w| w.is_visible().unwrap_or(false));
-            state.audio_wanted.store(visible || settings_open, Ordering::Relaxed);
-
-            std::thread::sleep(Duration::from_millis(400));
-        }
+        let settings_open = app.get_webview_window("settings").is_some_and(|w| w.is_visible().unwrap_or(false));
+        state.audio_wanted.store(visible || settings_open, Ordering::Relaxed);
     });
 }
 
@@ -448,7 +534,7 @@ fn spawn_audio(app: AppHandle) {
         }
         let app2 = app.clone();
         if !audio::run(wanted, move |lv| { let _ = app2.emit("audio", lv); }) {
-            eprintln!("nyxtra: no se pudo capturar el audio; efectos sin música");
+            log(&format!("no se pudo capturar el audio; efectos sin música"));
             std::thread::sleep(Duration::from_secs(10));
         }
         std::thread::sleep(Duration::from_millis(300));
@@ -483,6 +569,30 @@ fn run_app(mode: Mode) {
     }
 
     builder
+        .on_window_event(|window, event| {
+            if window.label() != "ambient" {
+                return;
+            }
+            let app = window.app_handle();
+            let state = app.state::<AppState>();
+            match event {
+                // Alt+F4 o cerrar desde el sistema: igual que volver con el
+                // ratón (si se abrió por inactividad, primero se bloquea).
+                tauri::WindowEvent::CloseRequested { api, .. } => {
+                    let mut a = state.ambient.lock().unwrap();
+                    if a.visible {
+                        api.prevent_close();
+                        close_ambient(app, &state, &mut a);
+                    }
+                }
+                tauri::WindowEvent::Destroyed => {
+                    if let Ok(mut a) = state.ambient.try_lock() {
+                        a.visible = false;
+                    }
+                }
+                _ => {}
+            }
+        })
         .setup(move |app| {
             let handle = app.handle().clone();
             app.manage(AppState {
@@ -499,7 +609,7 @@ fn run_app(mode: Mode) {
                     let auto = handle.autolaunch();
                     if !auto.is_enabled().unwrap_or(false) {
                         if let Err(e) = auto.enable() {
-                            eprintln!("nyxtra: no se pudo activar el inicio automático: {e}");
+                            log(&format!("no se pudo activar el inicio automático: {e}"));
                         }
                     }
                     if let Some(dir) = data_dir() {
@@ -507,7 +617,11 @@ fn run_app(mode: Mode) {
                     }
                     // Asegurar que el vigilante está en marcha (si ya lo está,
                     // el nuevo se cierra solo).
-                    let _ = spawn_self("--background");
+                    if let Ok(mut child) = spawn_self("--background") {
+                        // Si ya había un vigilante, este termina al momento:
+                        // esperarlo evita que quede como proceso "zombi".
+                        std::thread::spawn(move || { let _ = child.wait(); });
+                    }
                     open_settings_window(&handle);
                 }
                 Mode::AmbientSession => {
@@ -538,6 +652,7 @@ fn run_app(mode: Mode) {
 }
 
 fn main() {
+    std::panic::set_hook(Box::new(|info| log(&format!("error grave: {info}"))));
     let args: Vec<String> = std::env::args().collect();
     let has = |f: &str| args.iter().any(|a| a == f);
 
