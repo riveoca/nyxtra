@@ -22,7 +22,7 @@ percent-encoding = "2"
 zbus = "5"
 
 [target.'cfg(windows)'.dependencies]
-cpal = "0.15"
+cpal = "0.18"
 windows = { version = "0.58", features = [
     "Foundation",
     "Foundation_Collections",
