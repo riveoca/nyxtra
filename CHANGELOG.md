@@ -7,6 +7,8 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [1.0.1] - 2026-12-05
+
 ### Corregido
 
 - Windows: la vista previa del modo ambiente (botón de la luna) congelaba la aplicación y dejaba
@@ -41,5 +43,6 @@ Primera versión.
 - Vigilante en segundo plano de unos 4 MB que arranca con la sesión.
 - Instaladores `.deb` y `.exe` generados con GitHub Actions.
 
-[Sin publicar]: https://github.com/riveoca/nyxtra/compare/v1.0.0...HEAD
+[Sin publicar]: https://github.com/riveoca/nyxtra/compare/v1.0.1...HEAD
 [1.0.0]: https://github.com/riveoca/nyxtra/releases/tag/v1.0.0
+[1.0.1]: https://github.com/riveoca/nyxtra/compare/v1.0.0...v1.0.1

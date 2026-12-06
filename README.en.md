@@ -71,13 +71,13 @@ Download the installer for the latest version from [Releases](https://github.com
 **Linux (Ubuntu, Debian and derivatives):**
 
 ```bash
-sudo apt install ./Nyxtra_1.0.0_amd64.deb
+sudo apt install ./Nyxtra_1.0.1_amd64.deb
 ```
 
 Tested on Ubuntu with GNOME on Wayland. The music effects need PipeWire (`pipewire-bin`, installed
 automatically).
 
-**Windows 10 or 11:** run `Nyxtra_1.0.0_x64-setup.exe`. It does not need administrator rights.
+**Windows 10 or 11:** run `Nyxtra_1.0.1_x64-setup.exe`. It does not need administrator rights.
 The installer is not signed yet, so Windows may show *"Windows protected your PC"*: click
 **More info → Run anyway**.
 

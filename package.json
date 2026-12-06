@@ -1,6 +1,6 @@
 {
   "name": "nyxtra",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Interfaz ligera con widgets y modo ambiente para la música que suena (MPRIS).",
   "scripts": {

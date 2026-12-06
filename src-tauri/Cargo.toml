@@ -1,6 +1,6 @@
 [package]
 name = "nyxtra"
-version = "1.0.0"
+version = "1.0.1"
 description = "Interfaz ligera con widgets y modo ambiente"
 edition = "2021"
 
