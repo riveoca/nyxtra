@@ -101,7 +101,16 @@
     return p ? (p.track_id || '') + '|' + p.title + '|' + (p.artists || []).join(',') : '';
   }
 
+  let nullSince = 0;
   function onNowPlaying(p) {
+    // Un "no suena nada" suelto (el sistema a veces falla una consulta) no
+    // debe reiniciar la constelación: solo cuenta si dura más de 2,5 s.
+    if (!p && np) {
+      if (!nullSince) nullSince = performance.now();
+      if (performance.now() - nullSince < 2500) return;
+    } else if (p) {
+      nullSince = 0;
+    }
     const key = trackKey(p);
     const reported = p ? p.position_ms / 1000 : 0;
     const estimate = position();
@@ -356,7 +365,8 @@
   }
 
   function getLyrics(p, exclude) {
-    if (DEMO) return Promise.resolve({ syncedLyrics: DEMO_LRC });
+    // ?nolyrics: la demo se comporta como una canción sin letra (modo instrumental).
+    if (DEMO) return Promise.resolve(params.has('nolyrics') ? null : { syncedLyrics: DEMO_LRC });
     return TAURI.core.invoke('get_lyrics', {
       artist: (p.artists || [])[0] || '',
       title: p.title,
@@ -569,6 +579,19 @@
   };
   form.onsubmit = (e) => e.preventDefault();
   $('quit-btn').onclick = () => { if (!DEMO) TAURI.core.invoke('quit_app'); };
+
+  if (MODE === 'ambient' && !DEMO) {
+    // La ventana nace oculta; se enseña cuando ya hay algo dibujado (dos
+    // fotogramas después de cargar, con la portada si llega a tiempo).
+    let told = false;
+    const ready = () => {
+      if (told) return;
+      told = true;
+      requestAnimationFrame(() => requestAnimationFrame(() => TAURI.core.invoke('ambient_ready').catch(() => {})));
+    };
+    addEventListener('load', () => setTimeout(ready, 350));
+    setTimeout(ready, 1500);
+  }
 
   if (MODE === 'ambient') {
     // Cualquier actividad cierra el modo ambiente (con un margen al abrirse).

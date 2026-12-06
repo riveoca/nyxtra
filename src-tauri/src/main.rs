@@ -237,18 +237,27 @@ fn show_ambient(app: &AppHandle, a: &mut Ambient, auto: bool) {
             let _ = w.set_focus();
             return;
         }
+        // Se crea OCULTA y con fondo oscuro: si se mostrara ya, durante un
+        // instante se vería el motor web vacío (ventana negra con un recuadro
+        // blanco). La página avisa con `ambient_ready` cuando ya ha dibujado.
         let built = WebviewWindowBuilder::new(&handle, "ambient", WebviewUrl::App("ambient.html".into()))
             .title("Nyxtra · modo ambiente")
             .decorations(false)
             .always_on_top(true)
             .skip_taskbar(true)
             .fullscreen(true)
-            .focused(true)
+            .visible(false)
+            .background_color(tauri::window::Color(5, 6, 10, 255))
             .build();
         match built {
-            Ok(w) => {
-                let _ = w.set_focus();
+            Ok(_) => {
                 log(if auto { "modo ambiente abierto por inactividad" } else { "vista previa del modo ambiente" });
+                // Por si la página no llegara a avisar: mostrarla igualmente.
+                let h = handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(3000));
+                    reveal_ambient(&h);
+                });
             }
             Err(e) => {
                 log(&format!("no se pudo abrir el modo ambiente: {e}"));
@@ -262,6 +271,26 @@ fn show_ambient(app: &AppHandle, a: &mut Ambient, auto: bool) {
             }
         }
     });
+}
+
+/// Muestra la ventana del modo ambiente (ya dibujada) a pantalla completa.
+fn reveal_ambient(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(w) = handle.get_webview_window("ambient") {
+            if !w.is_visible().unwrap_or(false) {
+                let _ = w.show();
+                let _ = w.set_fullscreen(true);
+                let _ = w.set_focus();
+            }
+        }
+    });
+}
+
+/// La página del modo ambiente ya ha pintado su primer fotograma.
+#[tauri::command]
+async fn ambient_ready(app: AppHandle) {
+    reveal_ambient(&app);
 }
 
 /// Quita la ventana del modo ambiente; en la sesión de modo ambiente,
@@ -652,6 +681,7 @@ fn run_app(mode: Mode) {
             set_settings,
             open_ambient,
             hide_ambient,
+            ambient_ready,
             perf_report,
             quit_app
         ])

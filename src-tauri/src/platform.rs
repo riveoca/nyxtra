@@ -123,6 +123,9 @@ mod imp {
         art_cache: Option<(String, String)>,
         art_seq: u64,
         awake: bool,
+        /// Último dato bueno: si Windows falla una consulta suelta, se repite
+        /// durante unos segundos en vez de decir "no suena nada".
+        last: Option<(NowPlaying, std::time::Instant)>,
     }
 
     fn manager() -> Option<Manager> {
@@ -154,10 +157,23 @@ mod imp {
 
     impl Inner {
         pub fn new() -> Self {
-            Self { manager: manager(), art_cache: None, art_seq: 0, awake: false }
+            Self { manager: manager(), art_cache: None, art_seq: 0, awake: false, last: None }
         }
 
         pub fn now_playing(&mut self) -> Option<NowPlaying> {
+            match self.read() {
+                Some(np) => {
+                    self.last = Some((np.clone(), std::time::Instant::now()));
+                    Some(np)
+                }
+                None => match &self.last {
+                    Some((np, at)) if at.elapsed() < std::time::Duration::from_secs(4) => Some(np.clone()),
+                    _ => None,
+                },
+            }
+        }
+
+        fn read(&mut self) -> Option<NowPlaying> {
             if self.manager.is_none() {
                 self.manager = manager();
             }
